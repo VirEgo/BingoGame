@@ -28,10 +28,14 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
+      - if: ${{ vars.FAMILY_GAMES_ORIGIN == '' }}
+        run: npm ci
+      - if: ${{ vars.FAMILY_GAMES_ORIGIN == '' }}
+        run: npm run typecheck
+      - if: ${{ vars.FAMILY_GAMES_ORIGIN == '' }}
+        run: npm test
       - name: Verify the full-stack production entry
+        if: ${{ vars.FAMILY_GAMES_ORIGIN == '' }}
         run: |
           npm run build
           npm run test:production
@@ -39,12 +43,21 @@ jobs:
         id: pages
         uses: actions/configure-pages@v6.0.0
       - name: Build static frontend for the actual Pages prefix
+        if: ${{ vars.FAMILY_GAMES_ORIGIN == '' }}
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL }}
         run: |
           npm run build:client -- --mode pages --base "${PAGES_BASE_PATH%/}/"
           node scripts/check-pages.mjs "${PAGES_BASE_PATH%/}/"
+      - name: Test and build FamilyGames compatibility pages
+        if: ${{ vars.FAMILY_GAMES_ORIGIN != '' }}
+        env:
+          FAMILY_GAMES_ORIGIN: ${{ vars.FAMILY_GAMES_ORIGIN }}
+        run: |
+          node --test scripts/legacy-pages/legacy-routing.test.mjs
+          node scripts/legacy-pages/build-legacy-pages.mjs bingo dist
+          node -e 'const files = require("node:fs").readdirSync("dist").sort().join(","); if (files !== "404.html,index.html") throw new Error("Unexpected compatibility artifact: " + files);'
       - name: Upload frontend only
         uses: actions/upload-pages-artifact@v5.0.1
         with:
