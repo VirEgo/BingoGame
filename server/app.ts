@@ -1,0 +1,777 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { createServer, type Server as HttpServer } from 'node:http';
+import path from 'node:path';
+import express, { type Express } from 'express';
+import { Server, type Socket } from 'socket.io';
+import { createBoard, createDeck, findWinningLine } from '../shared/game';
+import type {
+  ClientToServerEvents,
+  InterServerEvents,
+  ServerToClientEvents,
+  SocketData,
+} from '../shared/protocol';
+import { SEARCH_WINDOW_MS } from '../shared/types';
+import type {
+  ApiError,
+  CreateRoomResponse,
+  ErrorCode,
+  FinishReason,
+  LastMove,
+  PeekResponse,
+  PlayerSlot,
+  PublicPlayer,
+  PublicRoom,
+  ResumeRoomResponse,
+  SimpleResponse,
+  SlotPair,
+  Winner,
+} from '../shared/types';
+
+interface InternalPlayer {
+  id: string;
+  token: string;
+  name: string;
+  slot: PlayerSlot;
+  connected: boolean;
+  ready: boolean;
+  rematch: boolean;
+  board: string[];
+  marked: string[];
+  socketId: string | null;
+}
+
+interface InternalRoom {
+  code: string;
+  createdAt: number;
+  updatedAt: number;
+  phase: 'lobby' | 'playing' | 'finished';
+  round: number;
+  players: InternalPlayer[];
+  turn: PlayerSlot;
+  nextStarter: PlayerSlot;
+  deck: string[];
+  drawn: string[];
+  lastMove: LastMove | null;
+  searchEndsAt: number | null;
+  searchTimer: ReturnType<typeof setTimeout> | null;
+  winner: Winner | null;
+  finishReason: FinishReason | null;
+  winningLines: SlotPair<number[] | null>;
+  startedAt: number | null;
+}
+
+type GameSocket = Socket<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  InterServerEvents,
+  SocketData
+>;
+
+export interface GameServer {
+  app: Express;
+  httpServer: HttpServer;
+  io: Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>;
+  close: () => Promise<void>;
+}
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const CODE_LENGTH = 5;
+const MAX_NAME_LENGTH = 18;
+const CHANNEL_PREFIX = 'room:';
+const DISCONNECTED_ROOM_TTL_MS = 30 * 60 * 1000;
+const MAX_ROOM_AGE_MS = 6 * 60 * 60 * 1000;
+
+const ERRORS: Record<ErrorCode, string> = {
+  ROOM_NOT_FOUND: 'Комната не найдена. Проверьте код или попросите новую ссылку.',
+  ROOM_FULL: 'В комнате уже играют двое.',
+  ROOM_UNAVAILABLE: 'Эта игра уже началась или завершилась. Создайте новую комнату.',
+  INVALID_TOKEN: 'Не удалось восстановить вход в комнату.',
+  NEED_PLAYER: 'Нужен второй игрок — отправьте другу ссылку.',
+  NOT_IN_ROOM: 'Вы не в комнате. Обновите страницу.',
+  NOT_YOUR_TURN: 'Сейчас ход соперника.',
+  WRONG_PHASE: 'Сейчас это действие недоступно.',
+  NO_OPPONENT: 'Соперник уже вышел — создайте новую комнату.',
+  DECK_EMPTY: 'Карточки закончились.',
+  SEARCH_ACTIVE: 'Сначала дождитесь, пока оба игрока ищут карточку.',
+  SEARCH_ENDED: 'Время на поиск уже вышло.',
+  WRONG_CARD: 'Этой карточки сейчас нет среди выпавших.',
+  BAD_REQUEST: 'Некорректный запрос.',
+};
+
+function fail(code: ErrorCode): ApiError {
+  return { ok: false, code, error: ERRORS[code] };
+}
+
+function responder<T>(callback: unknown): (response: T) => void {
+  return (response) => {
+    if (typeof callback === 'function') {
+      (callback as (value: T) => void)(response);
+    }
+  };
+}
+
+function channel(code: string): string {
+  return `${CHANNEL_PREFIX}${code}`;
+}
+
+function normalizeCode(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, CODE_LENGTH);
+}
+
+function sanitizeName(value: unknown): string {
+  if (typeof value !== 'string') return 'Гость';
+  const cleaned = value
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const shortened = Array.from(cleaned).slice(0, MAX_NAME_LENGTH).join('').trim();
+  return shortened || 'Гость';
+}
+
+function randomSlot(): PlayerSlot {
+  return randomInt(2) === 0 ? 0 : 1;
+}
+
+function otherSlot(slot: PlayerSlot): PlayerSlot {
+  return slot === 0 ? 1 : 0;
+}
+
+function emptyLinePair(): SlotPair<number[] | null> {
+  return [null, null];
+}
+
+function cloneLinePair(pair: SlotPair<number[] | null>): SlotPair<number[] | null> {
+  return [pair[0] ? [...pair[0]] : null, pair[1] ? [...pair[1]] : null];
+}
+
+function cloneLastMove(move: LastMove | null): LastMove | null {
+  if (!move) return null;
+  return {
+    ...move,
+    hit: [move.hit[0], move.hit[1]],
+    winningCells: cloneLinePair(move.winningCells),
+  };
+}
+
+function toPublicPlayer(player: InternalPlayer): PublicPlayer {
+  return {
+    id: player.id,
+    name: player.name,
+    slot: player.slot,
+    connected: player.connected,
+    ready: player.ready,
+    rematch: player.rematch,
+    board: [...player.board],
+    marked: [...player.marked],
+  };
+}
+
+function toPublicRoom(room: InternalRoom): PublicRoom {
+  return {
+    code: room.code,
+    phase: room.phase,
+    round: room.round,
+    players: [...room.players].sort((a, b) => a.slot - b.slot).map(toPublicPlayer),
+    turn: room.turn,
+    deckCount: room.deck.length,
+    drawn: [...room.drawn],
+    lastMove: cloneLastMove(room.lastMove),
+    searchEndsAt: room.searchEndsAt,
+    winner: room.winner,
+    finishReason: room.finishReason,
+    winningLines: cloneLinePair(room.winningLines),
+    startedAt: room.startedAt,
+  };
+}
+
+function createPlayer(name: string, slot: PlayerSlot, socketId: string | null): InternalPlayer {
+  return {
+    id: randomUUID(),
+    token: randomUUID(),
+    name,
+    slot,
+    connected: true,
+    ready: false,
+    rematch: false,
+    board: createBoard(),
+    marked: [],
+    socketId,
+  };
+}
+
+function clearSearchTimer(room: InternalRoom): void {
+  if (room.searchTimer !== null) {
+    clearTimeout(room.searchTimer);
+    room.searchTimer = null;
+  }
+}
+
+function startRound(room: InternalRoom): void {
+  clearSearchTimer(room);
+  room.phase = 'playing';
+  room.round += 1;
+  room.deck = createDeck();
+  room.drawn = [];
+  room.lastMove = null;
+  room.searchEndsAt = null;
+  room.winner = null;
+  room.finishReason = null;
+  room.winningLines = emptyLinePair();
+  room.turn = room.nextStarter;
+  room.nextStarter = otherSlot(room.nextStarter);
+  room.startedAt = Date.now();
+  for (const player of room.players) {
+    player.ready = false;
+    player.rematch = false;
+    player.marked = [];
+  }
+  room.updatedAt = Date.now();
+}
+
+function resetForLobby(room: InternalRoom): void {
+  clearSearchTimer(room);
+  room.phase = 'lobby';
+  room.deck = [];
+  room.drawn = [];
+  room.lastMove = null;
+  room.searchEndsAt = null;
+  room.winner = null;
+  room.finishReason = null;
+  room.winningLines = emptyLinePair();
+  room.startedAt = null;
+  room.turn = room.nextStarter;
+  for (const player of room.players) {
+    player.board = createBoard();
+    player.marked = [];
+    player.ready = false;
+    player.rematch = false;
+  }
+  room.updatedAt = Date.now();
+}
+
+function drawCard(room: InternalRoom, active: InternalPlayer, searchWindowMs: number): void {
+  const itemId = room.deck.pop();
+  if (!itemId) return;
+
+  room.drawn.push(itemId);
+
+  const hit: SlotPair<boolean> = [false, false];
+  for (const player of room.players) {
+    hit[player.slot] = player.board.includes(itemId);
+  }
+
+  const now = Date.now();
+  room.lastMove = {
+    itemId,
+    by: active.slot,
+    at: now,
+    hit,
+    nextTurn: null,
+    winningCells: emptyLinePair(),
+  };
+  room.searchEndsAt = now + searchWindowMs;
+  room.updatedAt = now;
+}
+
+export interface GameServerOptions {
+  searchWindowMs?: number;
+}
+
+export function createGameServer(options: GameServerOptions = {}): GameServer {
+  const searchWindowMs =
+    typeof options.searchWindowMs === 'number' && options.searchWindowMs > 0
+      ? options.searchWindowMs
+      : SEARCH_WINDOW_MS;
+  const rooms = new Map<string, InternalRoom>();
+  const app = express();
+  app.disable('x-powered-by');
+  const httpServer = createServer(app);
+  const io = new Server<
+    ClientToServerEvents,
+    ServerToClientEvents,
+    InterServerEvents,
+    SocketData
+  >(httpServer, {
+    serveClient: false,
+  });
+
+  function broadcast(room: InternalRoom): void {
+    io.to(channel(room.code)).emit('room:update', toPublicRoom(room));
+  }
+
+  function allHitsSettled(room: InternalRoom): boolean {
+    const move = room.lastMove;
+    if (!move) return true;
+    return room.players.every(
+      (player) => !move.hit[player.slot] || player.marked.includes(move.itemId),
+    );
+  }
+
+  function finalizeSearch(room: InternalRoom): void {
+    clearSearchTimer(room);
+    const move = room.lastMove;
+    room.searchEndsAt = null;
+    if (room.phase !== 'playing' || !move) return;
+
+    const lines: SlotPair<number[] | null> = [null, null];
+    for (const player of room.players) {
+      lines[player.slot] = findWinningLine(player.board, player.marked);
+    }
+
+    const [line0, line1] = lines;
+    let winner: Winner | null = null;
+    if (line0 && line1) winner = 'draw';
+    else if (line0) winner = 0;
+    else if (line1) winner = 1;
+
+    const nextTurn = winner === null ? otherSlot(move.by) : null;
+    if (nextTurn !== null) room.turn = nextTurn;
+
+    room.lastMove = {
+      ...move,
+      nextTurn,
+      winningCells: cloneLinePair(lines),
+    };
+
+    if (winner !== null) {
+      room.phase = 'finished';
+      room.winner = winner;
+      room.finishReason = 'line';
+      room.winningLines = cloneLinePair(lines);
+    }
+
+    room.updatedAt = Date.now();
+  }
+
+  function scheduleSearchEnd(room: InternalRoom): void {
+    clearSearchTimer(room);
+    const endsAt = room.searchEndsAt;
+    if (endsAt === null) return;
+
+    const delay = Math.max(0, endsAt - Date.now());
+    room.searchTimer = setTimeout(() => {
+      room.searchTimer = null;
+      if (room.phase !== 'playing' || room.searchEndsAt !== endsAt) return;
+      if (Date.now() < endsAt) {
+        scheduleSearchEnd(room);
+        return;
+      }
+      finalizeSearch(room);
+      broadcast(room);
+    }, delay);
+  }
+
+  function generateCode(): string {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      let code = '';
+      for (let i = 0; i < CODE_LENGTH; i += 1) {
+        code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+      }
+      if (!rooms.has(code)) return code;
+    }
+    throw new Error('Не удалось подобрать свободный код комнаты');
+  }
+
+  function getMembership(socket: GameSocket): { room: InternalRoom; player: InternalPlayer } | null {
+    const { code, playerId } = socket.data;
+    if (!code || !playerId) return null;
+    const room = rooms.get(code);
+    const player = room?.players.find((candidate) => candidate.id === playerId);
+    if (!room || !player || player.socketId !== socket.id) return null;
+    return { room, player };
+  }
+
+  function bindSocket(socket: GameSocket, room: InternalRoom, player: InternalPlayer): void {
+    socket.data = { code: room.code, playerId: player.id };
+    player.socketId = socket.id;
+    socket.join(channel(room.code));
+  }
+
+  function removePlayer(room: InternalRoom, playerId: string): InternalRoom | null {
+    const index = room.players.findIndex((player) => player.id === playerId);
+    if (index === -1) return room;
+
+    room.players.splice(index, 1);
+    clearSearchTimer(room);
+    room.searchEndsAt = null;
+    if (room.players.length === 0) {
+      rooms.delete(room.code);
+      return null;
+    }
+
+    if (room.phase === 'playing') {
+      const remaining = room.players[0];
+      remaining.ready = false;
+      remaining.rematch = false;
+      room.phase = 'finished';
+      room.winner = remaining.slot;
+      room.finishReason = 'forfeit';
+      room.winningLines = emptyLinePair();
+      room.lastMove = null;
+    } else {
+      for (const player of room.players) {
+        player.rematch = false;
+        if (room.phase === 'lobby') player.ready = false;
+      }
+    }
+
+    room.updatedAt = Date.now();
+    return room;
+  }
+
+  function leaveCurrentRoom(socket: GameSocket): void {
+    const membership = getMembership(socket);
+    socket.data = {};
+    if (!membership) return;
+    socket.leave(channel(membership.room.code));
+    const remaining = removePlayer(membership.room, membership.player.id);
+    if (remaining) broadcast(remaining);
+  }
+
+  io.on('connection', (socket) => {
+    socket.on('room:create', (payload, callback) => {
+      const reply = responder<CreateRoomResponse>(callback);
+      leaveCurrentRoom(socket);
+
+      const name = sanitizeName(payload?.name);
+      const code = generateCode();
+      const starter = randomSlot();
+      const player = createPlayer(name, 0, socket.id);
+      const room: InternalRoom = {
+        code,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        phase: 'lobby',
+        round: 0,
+        players: [player],
+        turn: starter,
+        nextStarter: starter,
+        deck: [],
+        drawn: [],
+        lastMove: null,
+        searchEndsAt: null,
+        searchTimer: null,
+        winner: null,
+        finishReason: null,
+        winningLines: emptyLinePair(),
+        startedAt: null,
+      };
+
+      rooms.set(code, room);
+      bindSocket(socket, room, player);
+      reply({ ok: true, room: toPublicRoom(room), playerId: player.id, token: player.token });
+    });
+
+    socket.on('room:peek', (payload, callback) => {
+      const reply = responder<PeekResponse>(callback);
+      const code = normalizeCode(payload?.code);
+      const room = code ? rooms.get(code) : undefined;
+      if (!room) {
+        reply({ ok: true, exists: false });
+        return;
+      }
+      reply({
+        ok: true,
+        exists: true,
+        code: room.code,
+        phase: room.phase,
+        hostName: room.players[0]?.name ?? 'Гость',
+        playersCount: room.players.length,
+        canJoin: room.phase === 'lobby' && room.players.length < 2,
+      });
+    });
+
+    socket.on('room:join', (payload, callback) => {
+      const reply = responder<CreateRoomResponse>(callback);
+      const code = normalizeCode(payload?.code);
+      leaveCurrentRoom(socket);
+
+      const room = code ? rooms.get(code) : undefined;
+      if (!room) {
+        reply(fail('ROOM_NOT_FOUND'));
+        return;
+      }
+      if (room.phase !== 'lobby') {
+        reply(fail('ROOM_UNAVAILABLE'));
+        return;
+      }
+      if (room.players.length >= 2) {
+        reply(fail('ROOM_FULL'));
+        return;
+      }
+
+      const name = sanitizeName(payload?.name);
+      const freeSlot: PlayerSlot = room.players.some((player) => player.slot === 0) ? 1 : 0;
+      const player = createPlayer(name, freeSlot, socket.id);
+      room.players.push(player);
+      room.updatedAt = Date.now();
+      bindSocket(socket, room, player);
+      reply({ ok: true, room: toPublicRoom(room), playerId: player.id, token: player.token });
+      broadcast(room);
+    });
+
+    socket.on('room:resume', (payload, callback) => {
+      const reply = responder<ResumeRoomResponse>(callback);
+      const code = normalizeCode(payload?.code);
+      const token = typeof payload?.token === 'string' ? payload.token : '';
+      const room = code ? rooms.get(code) : undefined;
+      if (!room) {
+        reply(fail('ROOM_NOT_FOUND'));
+        return;
+      }
+      const player = room.players.find((candidate) => candidate.token === token);
+      if (!player) {
+        reply(fail('INVALID_TOKEN'));
+        return;
+      }
+
+      const current = getMembership(socket);
+      if (current && (current.room !== room || current.player !== player)) {
+        leaveCurrentRoom(socket);
+      }
+
+      if (player.socketId && player.socketId !== socket.id) {
+        const previous = io.sockets.sockets.get(player.socketId);
+        if (previous) {
+          previous.leave(channel(room.code));
+          previous.data = {};
+        }
+      }
+
+      bindSocket(socket, room, player);
+      player.connected = true;
+      room.updatedAt = Date.now();
+      reply({ ok: true, room: toPublicRoom(room), playerId: player.id });
+      broadcast(room);
+    });
+
+    socket.on('room:ready', (payload, callback) => {
+      const reply = responder<SimpleResponse>(callback);
+      const membership = getMembership(socket);
+      if (!membership) {
+        reply(fail('NOT_IN_ROOM'));
+        return;
+      }
+      const { room, player } = membership;
+      if (room.phase !== 'lobby') {
+        reply(fail('WRONG_PHASE'));
+        return;
+      }
+      if (typeof payload?.ready !== 'boolean') {
+        reply(fail('BAD_REQUEST'));
+        return;
+      }
+      if (payload.ready && room.players.length < 2) {
+        reply(fail('NEED_PLAYER'));
+        return;
+      }
+
+      player.ready = payload.ready;
+      room.updatedAt = Date.now();
+
+      if (payload.ready && room.players.length === 2 && room.players.every((p) => p.ready)) {
+        startRound(room);
+      }
+
+      reply({ ok: true });
+      broadcast(room);
+    });
+
+    socket.on('game:draw', (_payload, callback) => {
+      const reply = responder<SimpleResponse>(callback);
+      const membership = getMembership(socket);
+      if (!membership) {
+        reply(fail('NOT_IN_ROOM'));
+        return;
+      }
+      const { room, player } = membership;
+      if (room.phase !== 'playing') {
+        reply(fail('WRONG_PHASE'));
+        return;
+      }
+      if (room.searchEndsAt !== null) {
+        reply(fail('SEARCH_ACTIVE'));
+        return;
+      }
+      if (player.slot !== room.turn) {
+        reply(fail('NOT_YOUR_TURN'));
+        return;
+      }
+      if (room.deck.length === 0) {
+        reply(fail('DECK_EMPTY'));
+        return;
+      }
+
+      drawCard(room, player, searchWindowMs);
+      reply({ ok: true });
+
+      if (allHitsSettled(room)) {
+        finalizeSearch(room);
+        broadcast(room);
+        return;
+      }
+
+      broadcast(room);
+      scheduleSearchEnd(room);
+    });
+
+    socket.on('game:mark', (payload, callback) => {
+      const reply = responder<SimpleResponse>(callback);
+      const membership = getMembership(socket);
+      if (!membership) {
+        reply(fail('NOT_IN_ROOM'));
+        return;
+      }
+      const { room, player } = membership;
+      if (room.phase !== 'playing') {
+        reply(fail('WRONG_PHASE'));
+        return;
+      }
+      const itemId = payload?.itemId;
+      if (typeof itemId !== 'string' || itemId.length === 0) {
+        reply(fail('BAD_REQUEST'));
+        return;
+      }
+      const endsAt = room.searchEndsAt;
+      if (endsAt === null) {
+        reply(fail('SEARCH_ENDED'));
+        return;
+      }
+      if (Date.now() > endsAt) {
+        finalizeSearch(room);
+        reply(fail('SEARCH_ENDED'));
+        broadcast(room);
+        return;
+      }
+
+      const move = room.lastMove;
+      if (!move || move.itemId !== itemId || !move.hit[player.slot]) {
+        reply(fail('WRONG_CARD'));
+        return;
+      }
+
+      if (!player.marked.includes(itemId)) {
+        player.marked.push(itemId);
+        room.updatedAt = Date.now();
+      }
+      reply({ ok: true });
+
+      if (allHitsSettled(room)) finalizeSearch(room);
+      broadcast(room);
+    });
+
+    socket.on('game:rematch', (_payload, callback) => {
+      const reply = responder<SimpleResponse>(callback);
+      const membership = getMembership(socket);
+      if (!membership) {
+        reply(fail('NOT_IN_ROOM'));
+        return;
+      }
+      const { room, player } = membership;
+      if (room.phase !== 'finished') {
+        reply(fail('WRONG_PHASE'));
+        return;
+      }
+      if (room.players.length < 2) {
+        reply(fail('NO_OPPONENT'));
+        return;
+      }
+
+      player.rematch = true;
+      room.updatedAt = Date.now();
+      if (room.players.every((candidate) => candidate.rematch)) {
+        resetForLobby(room);
+      }
+      reply({ ok: true });
+      broadcast(room);
+    });
+
+    socket.on('room:leave', (payload, callback) => {
+      const reply = responder<SimpleResponse>(callback);
+      const membership = getMembership(socket);
+      let room: InternalRoom | undefined;
+      let player: InternalPlayer | undefined;
+
+      if (membership) {
+        room = membership.room;
+        player = membership.player;
+      } else {
+        const code = normalizeCode(payload?.code);
+        const token = typeof payload?.token === 'string' ? payload.token : '';
+        room = code ? rooms.get(code) : undefined;
+        player = room?.players.find((candidate) => candidate.token === token);
+      }
+
+      socket.data = {};
+      if (room) socket.leave(channel(room.code));
+      if (!room || !player) {
+        reply({ ok: true });
+        return;
+      }
+
+      const remaining = removePlayer(room, player.id);
+      reply({ ok: true });
+      if (remaining) broadcast(remaining);
+    });
+
+    socket.on('disconnect', () => {
+      const membership = getMembership(socket);
+      if (!membership) return;
+      membership.player.connected = false;
+      membership.player.socketId = null;
+      membership.room.updatedAt = Date.now();
+      broadcast(membership.room);
+    });
+  });
+
+  app.get('/api/health', (_request, response) => {
+    response.json({ ok: true, rooms: rooms.size, uptime: Math.round(process.uptime()) });
+  });
+
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const indexHtml = path.join(distDir, 'index.html');
+  if (existsSync(indexHtml)) {
+    app.use(express.static(distDir, { index: false, maxAge: '1h' }));
+    app.get(/^(?!\/(?:api|socket\.io)(?:\/|$)).*/, (request, response, next) => {
+      if (request.method !== 'GET' || !request.accepts('html')) {
+        next();
+        return;
+      }
+      response.setHeader('Cache-Control', 'no-cache');
+      response.sendFile(indexHtml);
+    });
+  }
+
+  const cleanupTimer = setInterval(
+    () => {
+      const now = Date.now();
+      for (const [code, room] of rooms) {
+        const anyoneConnected = room.players.some((player) => player.connected);
+        const abandoned =
+          !anyoneConnected && now - room.updatedAt > DISCONNECTED_ROOM_TTL_MS;
+        const tooOld = now - room.createdAt > MAX_ROOM_AGE_MS;
+        if (abandoned || tooOld) {
+          clearSearchTimer(room);
+          rooms.delete(code);
+        }
+      }
+    },
+    10 * 60 * 1000,
+  );
+  cleanupTimer.unref();
+
+  async function close(): Promise<void> {
+    clearInterval(cleanupTimer);
+    for (const room of rooms.values()) clearSearchTimer(room);
+    await new Promise<void>((resolve) => {
+      io.close(() => resolve());
+    });
+  }
+
+  return { app, httpServer, io, close };
+}

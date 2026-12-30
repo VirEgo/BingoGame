@@ -1,0 +1,121 @@
+:root {
+  color-scheme: light;
+
+  --bg: #f4f0f8;
+  --surface: #fffcf7;
+  --surface-strong: #ffffff;
+  --surface-soft: #faf5ef;
+
+  --ink: #352f47;
+  --ink-soft: #564e6a;
+  --muted: #7d7590;
+  --line: rgba(71, 54, 83, 0.1);
+  --line-strong: rgba(71, 54, 83, 0.17);
+
+  --accent: #d77d5e;
+  --accent-deep: #ae5438;
+
+  --plum: #3d3256;
+  --plum-deep: #2b223e;
+
+  --lilac: #b9a7e0;
+  --lilac-soft: #eae2f8;
+  --lilac-deep: #8068b5;
+  --lilac-strong: #5c488d;
+
+  --peach: #f4bba2;
+  --peach-soft: #fbe4d8;
+  --peach-deep: #c4714f;
+  --peach-strong: #995135;
+
+  --mint: #a9d6c3;
+  --mint-soft: #e0f2ea;
+  --mint-deep: #4e8c77;
+  --mint-strong: #376a59;
+
+  --butter: #f2d58c;
+  --butter-soft: #faeecb;
+  --butter-deep: #a77a28;
+  --butter-strong: #7f5a14;
+
+  --rose: #efaec3;
+  --rose-soft: #fbe2ea;
+  --rose-deep: #b55c7f;
+  --rose-strong: #8d3f60;
+
+  --sky: #9fc6e3;
+  --sky-soft: #e1f0fa;
+  --sky-deep: #4b80a8;
+  --sky-strong: #346283;
+
+  --danger: #b65e62;
+  --danger-soft: #fbe3e3;
+  --danger-strong: #8e3f45;
+
+  --font-display: 'Comfortaa Variable', 'Comfortaa', ui-rounded, 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Nunito Variable', 'Nunito', 'Segoe UI', system-ui, sans-serif;
+
+  --shadow-card:
+    0 22px 48px rgba(71, 54, 83, 0.1),
+    0 5px 0 rgba(222, 212, 231, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-float:
+    0 14px 28px rgba(71, 54, 83, 0.14),
+    0 4px 0 var(--tone-edge),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-xl: 36px;
+  --radius-lg: 28px;
+  --radius-md: 20px;
+  --radius-sm: 14px;
+  --container: 1160px;
+}
+
+.tone--lilac {
+  --tone-bg: #eae2f8;
+  --tone-bg-2: #dfd2f3;
+  --tone-edge: #cfbee9;
+  --tone-deep: #8068b5;
+  --tone-strong: #5c488d;
+}
+
+.tone--peach {
+  --tone-bg: #fce6d9;
+  --tone-bg-2: #f8d3bf;
+  --tone-edge: #efb99e;
+  --tone-deep: #c4714f;
+  --tone-strong: #995135;
+}
+
+.tone--mint {
+  --tone-bg: #e0f3eb;
+  --tone-bg-2: #cde9dd;
+  --tone-edge: #a9d6c3;
+  --tone-deep: #4e8c77;
+  --tone-strong: #376a59;
+}
+
+.tone--butter {
+  --tone-bg: #faeecb;
+  --tone-bg-2: #f6e0a5;
+  --tone-edge: #e8c97a;
+  --tone-deep: #a77a28;
+  --tone-strong: #7f5a14;
+}
+
+.tone--rose {
+  --tone-bg: #fbe2ea;
+  --tone-bg-2: #f7ccda;
+  --tone-edge: #efaec3;
+  --tone-deep: #b55c7f;
+  --tone-strong: #8d3f60;
+}
+
+.tone--sky {
+  --tone-bg: #e1f0fa;
+  --tone-bg-2: #cee4f5;
+  --tone-edge: #9fc6e3;
+  --tone-deep: #4b80a8;
+  --tone-strong: #346283;
+}
