@@ -57,7 +57,7 @@ export const ITEM_BY_ID = Object.fromEntries(ITEMS.map((item) => [item.id, item]
 >;
 
 export function getItem(id: string): CatalogItem | undefined {
-  return ITEM_BY_ID[id as ItemId];
+  return Object.hasOwn(ITEM_BY_ID, id) ? ITEM_BY_ID[id as ItemId] : undefined;
 }
 
 export const TILE_TINT_VARS: Record<Tint, string> = {

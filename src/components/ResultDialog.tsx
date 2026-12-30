@@ -22,11 +22,14 @@ export interface ResultDialogProps {
   room: PublicRoom;
   me: PublicPlayer;
   opponent: PublicPlayer | null;
+  connected: boolean;
+  leaving: boolean;
+  actionError: string | null;
   onRematch: () => void;
   onHome: () => void;
 }
 
-export function ResultDialog({ room, me, opponent, onRematch, onHome }: ResultDialogProps) {
+export function ResultDialog({ room, me, opponent, connected, leaving, actionError, onRematch, onHome }: ResultDialogProps) {
   const titleId = useId();
   const reduce = useReducedMotion();
 
@@ -51,8 +54,10 @@ export function ResultDialog({ room, me, opponent, onRematch, onHome }: ResultDi
   } else if (isDraw) {
     tone = 'draw';
     eyebrow = 'Ничья';
-    title = 'Ряд совпал у обоих';
-    text = 'Два ряда в один вечер — редкое совпадение. Сыграйте ещё, чтобы узнать, кому достанется следующий.';
+    title = room.finishReason === 'deck-empty' ? 'Карточки закончились' : 'Ряд совпал у обоих';
+    text = room.finishReason === 'deck-empty'
+      ? 'Никто не собрал пять в ряд. Можно перемешать карточки и начать ещё один раунд.'
+      : 'Два ряда в один вечер — редкое совпадение. Сыграйте ещё, чтобы узнать, кому достанется следующий.';
   } else if (iWon) {
     tone = 'win';
     eyebrow = 'Победа';
@@ -69,7 +74,7 @@ export function ResultDialog({ room, me, opponent, onRematch, onHome }: ResultDi
 
   if (!forfeit && room.finishReason === 'line') {
     const winningLine = room.winningLines[me.slot];
-    if (isDraw && winningLine) {
+    if ((isDraw || iWon) && winningLine) {
       groups.push({
         key: `me-${me.id}`,
         label: 'Ваш ряд',
@@ -94,7 +99,9 @@ export function ResultDialog({ room, me, opponent, onRematch, onHome }: ResultDi
   let rematchNote: string | null = null;
 
   if (canRematch) {
-    if (me.rematch) {
+    if (!connected || !opponent?.connected) {
+      rematchNote = 'Ждём восстановления связи, чтобы начать новую игру.';
+    } else if (me.rematch) {
       rematchNote = 'Соперник ещё выбирает. Как только он согласится, начнётся новый раунд.';
     } else if (opponent?.rematch) {
       rematchNote = 'Соперник уже нажал «Сыграть ещё». Присоединяйтесь.';
@@ -187,13 +194,15 @@ export function ResultDialog({ room, me, opponent, onRematch, onHome }: ResultDi
         )}
 
         <div className="result__actions">
+          {actionError && <p className="result__note" role="alert">{actionError}</p>}
+          {!connected && !canRematch && <p className="result__note" role="status">Пока нет связи, можно вернуться на главную без подтверждения выхода.</p>}
           {canRematch && (
             <>
               <button
                 type="button"
                 className="btn btn--primary btn--wide"
                 onClick={onRematch}
-                disabled={me.rematch}
+                disabled={!connected || !opponent?.connected || me.rematch || leaving}
               >
                 {me.rematch ? (
                   <>
@@ -216,6 +225,7 @@ export function ResultDialog({ room, me, opponent, onRematch, onHome }: ResultDi
           <button
             type="button"
             className={canRematch ? 'btn btn--ghost btn--wide' : 'btn btn--primary btn--wide'}
+            disabled={leaving}
             onClick={onHome}
           >
             <ArrowLeft size={18} aria-hidden="true" />

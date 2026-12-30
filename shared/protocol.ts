@@ -32,6 +32,7 @@ export interface ClientToServerEvents {
 
 export interface ServerToClientEvents {
   'room:update': (room: PublicRoom) => void;
+  'room:closed': (payload: { code: string; reason: 'expired' | 'replaced' }) => void;
 }
 
 export interface InterServerEvents {}

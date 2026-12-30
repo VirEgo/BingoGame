@@ -1,10 +1,18 @@
 import { createGameServer } from './app';
 
-const port = Number(process.env.PORT) || 3001;
-const game = createGameServer();
+const rawPort = process.env.PORT ?? '3001';
+const port = Number(rawPort);
+if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port > 65535) {
+  throw new Error('PORT должен быть целым числом от 0 до 65535.');
+}
+const host = process.env.HOST || undefined;
+const game = createGameServer({ requireClient: process.argv.includes('--require-client') });
 
-game.httpServer.listen(port, () => {
-  console.log(`Тихое бинго: сервер запущен на http://localhost:${port}`);
+game.httpServer.listen({ port, host }, () => {
+  const address = game.httpServer.address();
+  if (!address || typeof address === 'string') throw new Error('Не удалось получить порт сервера.');
+  const hostname = host?.includes(':') ? '[' + host + ']' : (host ?? 'localhost');
+  console.log(`Тихое бинго: сервер запущен на http://${hostname}:${address.port}`);
 });
 
 let closing = false;

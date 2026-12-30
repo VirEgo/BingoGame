@@ -24,6 +24,7 @@ export interface GameProps {
   opponent: PublicPlayer | null;
   connected: boolean;
   drawing: boolean;
+  searchDeadline: number | null;
   onDraw: () => void;
   onMark: (itemId: string) => void;
 }
@@ -33,7 +34,7 @@ interface TurnPlayerProps {
   isMe: boolean;
   active: boolean;
   statusOverride?: string | null;
-  onOpen?: () => void;
+  onOpen?: (trigger: HTMLButtonElement) => void;
 }
 
 function TurnPlayer({ player, isMe, active, statusOverride, onOpen }: TurnPlayerProps) {
@@ -83,7 +84,8 @@ function TurnPlayer({ player, isMe, active, statusOverride, onOpen }: TurnPlayer
       <button
         type="button"
         className={className}
-        onClick={onOpen}
+        onClick={(event) => onOpen(event.currentTarget)}
+        aria-haspopup="dialog"
         aria-label={`Открыть поле соперника: ${player.name}`}
         title="Подсмотреть поле соперника"
       >
@@ -95,10 +97,18 @@ function TurnPlayer({ player, isMe, active, statusOverride, onOpen }: TurnPlayer
   return <div className={className}>{content}</div>;
 }
 
-export function Game({ room, me, opponent, connected, drawing, onDraw, onMark }: GameProps) {
+export function Game({ room, me, opponent, connected, drawing, searchDeadline, onDraw, onMark }: GameProps) {
   const reduce = useReducedMotion();
   const peekTitleId = useId();
   const [peekOpen, setPeekOpen] = useState(false);
+  const peekTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!peekOpen && peekTrigger.current) {
+      // The conditionally rendered dialog has now left the top layer.
+      peekTrigger.current.focus({ preventScroll: true });
+      peekTrigger.current = null;
+    }
+  }, [peekOpen]);
 
   const isPlaying = room.phase === 'playing';
   const searchActive = isPlaying && room.searchEndsAt !== null;
@@ -150,7 +160,8 @@ export function Game({ room, me, opponent, connected, drawing, onDraw, onMark }:
       !searchActive &&
       previous.itemId !== null &&
       previous.hitMe &&
-      !previous.markedByMe;
+      !previous.markedByMe &&
+      !(previous.itemId === currentItemId && myMarkedCurrent);
 
     wasSearchingRef.current = searchActive;
     lastSearchRef.current = {
@@ -179,19 +190,17 @@ export function Game({ room, me, opponent, connected, drawing, onDraw, onMark }:
 
   const currentItemName = currentItemId ? getItem(currentItemId)?.name ?? 'карточку' : 'карточку';
 
-  const canDraw = isMyTurn && connected && !drawing && opponent !== null && !searchActive;
+  const canDraw = isMyTurn && connected && !drawing && Boolean(opponent?.connected) && !searchActive;
 
   const drawLabel = !connected
     ? 'Подключаемся…'
     : searchActive
       ? 'Идёт поиск…'
-      : drawing
-        ? 'Открываем карточку…'
-        : isMyTurn
-          ? 'Открыть карточку'
-          : opponent
-            ? `${opponent.name} открывает…`
-            : 'Ждём соперника…';
+      : !opponent?.connected
+        ? 'Ждём соперника…'
+        : drawing
+          ? 'Открываем карточку…'
+          : isMyTurn ? 'Открыть карточку' : `${opponent.name} открывает…`;
 
   const drawHint = !connected
     ? 'Связь прервалась — восстанавливаем соединение.'
@@ -201,11 +210,11 @@ export function Game({ room, me, opponent, connected, drawing, onDraw, onMark }:
           ? 'Отметка поставлена. Ждём соперника или конца времени.'
           : `Найдите «${currentItemName}» на своём поле и нажмите на неё, пока идёт время.`
         : 'Этой карточки на вашем поле нет — ждём, пока соперник ищет её у себя.'
-      : isMyTurn
-        ? 'Откройте карточку — у обоих будет десять секунд, чтобы найти её на своём поле.'
-        : opponent
-          ? 'Сейчас очередь соперника. Его поле можно подсмотреть.'
-          : 'Ждём соперника.';
+      : !opponent?.connected
+        ? 'Соперник не на связи. Когда он вернётся, можно будет открыть следующую карточку.'
+        : isMyTurn
+          ? 'Откройте карточку — у обоих будет десять секунд, чтобы найти её на своём поле.'
+          : 'Сейчас очередь соперника. Его поле можно подсмотреть.';
 
   return (
     <section className="game container" aria-label="Игровой стол">
@@ -264,7 +273,10 @@ export function Game({ room, me, opponent, connected, drawing, onDraw, onMark }:
                 isMe={false}
                 active={activeSlot === opponent.slot}
                 statusOverride={opponentStatus}
-                onOpen={() => setPeekOpen(true)}
+                onOpen={(trigger) => {
+                  peekTrigger.current = trigger;
+                  setPeekOpen(true);
+                }}
               />
             ) : (
               <div className="turn-player turn-player--empty">Соперник вышел</div>
@@ -276,6 +288,7 @@ export function Game({ room, me, opponent, connected, drawing, onDraw, onMark }:
               move={room.lastMove}
               mySlot={me.slot}
               searchEndsAt={room.searchEndsAt}
+              searchDeadline={searchDeadline}
               markedByMe={myMarkedCurrent}
               markedByOpponent={opponentMarkedCurrent}
             />

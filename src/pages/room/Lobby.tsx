@@ -123,6 +123,8 @@ export function Lobby({
 
   const hint = !connected
     ? 'Связь потерялась — пробуем восстановить.'
+    : opponent && !opponent.connected
+      ? 'Соперник не на связи. Дождитесь его возвращения.'
     : !twoAtTable
       ? 'Кнопка оживёт, когда второй игрок войдёт в комнату.'
       : myReady
@@ -165,7 +167,7 @@ export function Lobby({
                   'btn--wide',
                   myReady && twoAtTable && connected ? 'btn--soft' : 'btn--primary',
                 ].join(' ')}
-                disabled={!opponent || !connected}
+                disabled={!opponent || !connected || (!myReady && !opponent.connected)}
                 onClick={() => onReady(!myReady)}
               >
                 {!connected ? (
@@ -173,7 +175,7 @@ export function Lobby({
                     <WifiOff size={18} aria-hidden="true" />
                     Подключаемся…
                   </>
-                ) : !opponent ? (
+                ) : !opponent || (!myReady && !opponent.connected) ? (
                   <>
                     <Hourglass size={18} aria-hidden="true" />
                     Ждём соперника

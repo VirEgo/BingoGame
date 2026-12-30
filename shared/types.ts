@@ -4,7 +4,7 @@ export const SEARCH_WINDOW_MS = 10000;
 
 export type PlayerSlot = 0 | 1;
 export type RoomPhase = 'lobby' | 'playing' | 'finished';
-export type FinishReason = 'line' | 'forfeit';
+export type FinishReason = 'line' | 'forfeit' | 'deck-empty';
 export type Winner = PlayerSlot | 'draw';
 export type SlotPair<T> = [T, T];
 
@@ -29,6 +29,8 @@ export interface LastMove {
 }
 
 export interface PublicRoom {
+  /** Server clock when the snapshot was generated (milliseconds since Unix epoch). */
+  serverNow?: number;
   code: string;
   phase: RoomPhase;
   round: number;

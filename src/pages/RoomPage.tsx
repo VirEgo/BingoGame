@@ -111,6 +111,14 @@ export function RoomPage() {
     );
   }
 
+  if (session.status === 'expired' || session.status === 'replaced') {
+    const replaced = session.status === 'replaced';
+    return <NotFoundPage eyebrow="Игра в этой вкладке завершена"
+      title={replaced ? 'Комната открыта в другой вкладке' : 'Время комнаты истекло'}
+      description={replaced ? 'Продолжайте партию там. Эта вкладка больше не управляет вашим местом за столом.'
+        : 'Эта комната закрылась. На главной можно начать новую игру.'} />;
+  }
+
   if (session.status === 'error') {
     return <ConnectionError onRetry={session.retry} />;
   }
@@ -120,6 +128,7 @@ export function RoomPage() {
       <InviteGate
         gate={session.gate}
         joining={session.joining}
+        connected={session.connected}
         joinError={session.joinError}
         onJoin={session.join}
         onHome={() => navigate('/')}
@@ -174,16 +183,18 @@ function JoinedRoom({ session, room, me, opponent }: JoinedRoomProps) {
   }, [toast]);
 
   useEffect(() => {
-    if (!actionError) return;
+    if (!actionError || leaveOpen || room.phase === 'finished') return;
     notify(actionError, 'error');
     clearActionError();
-  }, [actionError, clearActionError, notify]);
+  }, [actionError, clearActionError, notify, leaveOpen, room.phase]);
 
   useEffect(() => {
     const previous = prevPhaseRef.current;
     prevPhaseRef.current = room.phase;
 
     if (previous === 'lobby' && room.phase === 'playing') {
+      // On phones the ready button is well below the top of the new game.
+      window.scrollTo({ top: 0, behavior: 'instant' });
       curtainKeyRef.current += 1;
       setCurtain({ key: curtainKeyRef.current });
     }
@@ -236,10 +247,8 @@ function JoinedRoom({ session, room, me, opponent }: JoinedRoomProps) {
     setCurtain(null);
   }, []);
 
-  const handleLeave = () => {
-    setLeaveOpen(false);
-    leave();
-    navigate('/', { replace: true });
+  const handleLeave = async () => {
+    if (await leave()) navigate('/', { replace: true });
   };
 
   const leaveCopy =
@@ -261,7 +270,7 @@ function JoinedRoom({ session, room, me, opponent }: JoinedRoomProps) {
           ? {
               title: 'Выйти из комнаты?',
               description:
-                'Соперник останется в лобби один. Вернуться можно будет только по новой ссылке.',
+                'Соперник останется в лобби. Пока комната открыта и место свободно, можно снова войти по той же ссылке.',
               confirmLabel: 'Выйти',
             }
           : {
@@ -331,6 +340,7 @@ function JoinedRoom({ session, room, me, opponent }: JoinedRoomProps) {
             opponent={opponent}
             connected={connected}
             drawing={drawing}
+            searchDeadline={session.clock?.deadline ?? null}
             onDraw={draw}
             onMark={mark}
           />
@@ -346,6 +356,9 @@ function JoinedRoom({ session, room, me, opponent }: JoinedRoomProps) {
         confirmLabel={leaveCopy.confirmLabel}
         cancelLabel="Остаться"
         tone={room.phase === 'playing' ? 'warning' : 'default'}
+        confirmDisabled={!connected || session.leaving}
+        onGoHome={!connected ? () => navigate('/') : undefined}
+        message={!connected ? 'Ждём соединения, чтобы подтвердить выход.' : actionError}
         onConfirm={handleLeave}
         onCancel={() => setLeaveOpen(false)}
       />
@@ -361,8 +374,11 @@ function JoinedRoom({ session, room, me, opponent }: JoinedRoomProps) {
           room={room}
           me={me}
           opponent={opponent}
+          connected={connected}
+          leaving={session.leaving}
+          actionError={actionError}
           onRematch={rematch}
-          onHome={handleLeave}
+          onHome={!connected ? () => navigate('/') : handleLeave}
         />
       )}
 

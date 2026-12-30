@@ -1,7 +1,6 @@
 const NAME_KEY = 'tb:name';
 const SOUND_KEY = 'tb:sound';
 const ROOM_KEY_PREFIX = 'tb:room:';
-
 export const ROOM_CODE_LENGTH = 5;
 
 export interface StoredRoomSession {
@@ -9,77 +8,76 @@ export interface StoredRoomSession {
   playerId: string;
 }
 
-function safeGet(storage: Storage, key: string): string | null {
+// Accessing window.sessionStorage itself can throw (e.g. restricted embeds).
+// Keep the fallback tab-local: room credentials never go into localStorage.
+type Store = 'localStorage' | 'sessionStorage';
+const fallback: Record<Store, Map<string, string | null>> = {
+  localStorage: new Map(),
+  sessionStorage: new Map(),
+};
+
+function read(store: Store, key: string): string | null {
+  if (fallback[store].has(key)) return fallback[store].get(key) ?? null;
   try {
-    return storage.getItem(key);
+    return window[store].getItem(key);
   } catch {
     return null;
   }
 }
 
-function safeSet(storage: Storage, key: string, value: string): void {
+function write(store: Store, key: string, value: string | null): void {
   try {
-    storage.setItem(key, value);
+    if (value === null) window[store].removeItem(key);
+    else window[store].setItem(key, value);
+    fallback[store].delete(key);
   } catch {
-    // Приватный режим или переполненное хранилище — просто продолжаем без сохранения.
-  }
-}
-
-function safeRemove(storage: Storage, key: string): void {
-  try {
-    storage.removeItem(key);
-  } catch {
-    // Ничего не делаем.
+    fallback[store].set(key, value);
   }
 }
 
 export function normalizeCode(value: string): string {
-  return value
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, ROOM_CODE_LENGTH);
+  return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, ROOM_CODE_LENGTH);
 }
 
 export function loadName(): string {
-  return safeGet(localStorage, NAME_KEY) ?? '';
+  return read('localStorage', NAME_KEY) ?? '';
 }
 
 export function saveName(name: string): void {
-  safeSet(localStorage, NAME_KEY, name);
+  write('localStorage', NAME_KEY, name);
 }
 
 export function loadSoundEnabled(): boolean {
-  return safeGet(localStorage, SOUND_KEY) !== 'off';
+  return read('localStorage', SOUND_KEY) !== 'off';
 }
 
 export function saveSoundEnabled(enabled: boolean): void {
-  safeSet(localStorage, SOUND_KEY, enabled ? 'on' : 'off');
+  write('localStorage', SOUND_KEY, enabled ? 'on' : 'off');
 }
 
 export function loadRoomSession(code: string): StoredRoomSession | null {
-  const raw = safeGet(sessionStorage, `${ROOM_KEY_PREFIX}${code}`);
+  const key = ROOM_KEY_PREFIX + code;
+  const raw = read('sessionStorage', key);
   if (!raw) return null;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      typeof (parsed as StoredRoomSession).token === 'string' &&
-      typeof (parsed as StoredRoomSession).playerId === 'string'
-    ) {
-      return parsed as StoredRoomSession;
+    const value = JSON.parse(raw);
+    if (typeof value?.token === 'string' && value.token &&
+        typeof value.playerId === 'string' && value.playerId) {
+      return { token: value.token, playerId: value.playerId };
     }
   } catch {
-    // Повреждённые данные просто игнорируем.
+    // Drop corrupted data rather than repeatedly attempting a bad resume.
   }
-  safeRemove(sessionStorage, `${ROOM_KEY_PREFIX}${code}`);
+  write('sessionStorage', key, null);
   return null;
 }
 
 export function saveRoomSession(code: string, session: StoredRoomSession): void {
-  safeSet(sessionStorage, `${ROOM_KEY_PREFIX}${code}`, JSON.stringify(session));
+  write('sessionStorage', ROOM_KEY_PREFIX + code, JSON.stringify(session));
 }
 
-export function clearRoomSession(code: string): void {
-  safeRemove(sessionStorage, `${ROOM_KEY_PREFIX}${code}`);
+export function clearRoomSession(code: string, token: string): void {
+  if (loadRoomSession(code)?.token === token) {
+    write('sessionStorage', ROOM_KEY_PREFIX + code, null);
+  }
 }

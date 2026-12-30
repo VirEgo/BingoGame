@@ -18,6 +18,7 @@ import { loadName, saveName } from '../../lib/storage';
 export interface InviteGateProps {
   gate: GateInfo;
   joining: boolean;
+  connected: boolean;
   joinError: string | null;
   onJoin: (name: string) => void;
   onHome: () => void;
@@ -57,14 +58,14 @@ function closedCopy(gate: GateInfo): ClosedCopy {
   };
 }
 
-export function InviteGate({ gate, joining, joinError, onJoin, onHome }: InviteGateProps) {
+export function InviteGate({ gate, joining, connected, joinError, onJoin, onHome }: InviteGateProps) {
   const [name, setName] = useState(loadName);
   const [localError, setLocalError] = useState<string | null>(null);
   const error = localError ?? joinError;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (joining) return;
+    if (joining || !connected) return;
     const cleanName = name.trim().slice(0, 18);
     setLocalError(null);
     saveName(cleanName || 'Гость');
@@ -129,13 +130,13 @@ export function InviteGate({ gate, joining, joinError, onJoin, onHome }: InviteG
                 </p>
               )}
 
-              <button type="submit" className="btn btn--primary btn--wide" disabled={joining}>
+              <button type="submit" className="btn btn--primary btn--wide" disabled={joining || !connected}>
                 {joining ? (
                   <LoaderCircle className="spin" size={18} aria-hidden="true" />
                 ) : (
                   <LogIn size={18} aria-hidden="true" />
                 )}
-                {joining ? 'Входим в комнату…' : 'Сесть за стол'}
+                {!connected ? 'Подключаемся…' : joining ? 'Входим в комнату…' : 'Сесть за стол'}
               </button>
             </form>
 

@@ -11,14 +11,15 @@
 		"build": "npm run build:client && npm run build:server",
 		"build:client": "vite build",
 		"build:server": "tsup server/index.ts --format esm --platform node --target node20 --out-dir dist-server --clean --sourcemap",
-		"start": "node dist-server/index.js",
-		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
+		"start": "node dist-server/index.js --require-client",
+		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.tests.json --noEmit",
 		"test": "vitest run",
+		"test:production": "node --test scripts/smoke-production.mjs",
 		"test:watch": "vitest",
 		"preview": "vite preview"
 	},
 	"engines": {
-		"node": ">=20"
+		"node": "^22.18.0 || ^24.11.0 || >=26.0.0"
 	},
 	"dependencies": {
 		"@fontsource-variable/comfortaa": "^6.0.1",

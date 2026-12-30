@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Check } from 'lucide-react';
 import { getItem } from '@shared/catalog';
 import type { PublicPlayer } from '@shared/types';
+import { boardArrowTarget } from '../lib/boardNavigation';
 import { sounds } from '../lib/sound';
 import { ItemArt } from './ItemArt';
 
@@ -35,6 +36,13 @@ export function Board({
   const [wrongId, setWrongId] = useState<string | null>(null);
   const wrongTimerRef = useRef<number | null>(null);
   const canMark = interactive && targetItemId !== null;
+  // A player's own board remains navigable between turns so that marking a
+  // card (or a search timeout) never discards keyboard focus.
+  const keyboardEnabled = interactive || onMark !== undefined;
+  const instructionsId = useId();
+  const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [focusIndex, setFocusIndex] = useState(0);
+  const tabStop = Math.min(focusIndex, player.board.length - 1);
 
   useEffect(() => {
     setWrongId(null);
@@ -49,6 +57,16 @@ export function Board({
       if (wrongTimerRef.current !== null) window.clearTimeout(wrongTimerRef.current);
     };
   }, []);
+
+  const handleArrow = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (!keyboardEnabled || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    const next = boardArrowTarget(index, event.key, player.board.length);
+    if (next === null) return;
+    event.preventDefault();
+    tileRefs.current[next]?.focus();
+  };
 
   const handleTap = (itemId: string) => {
     if (!canMark || markedSet.has(itemId)) return;
@@ -68,7 +86,17 @@ export function Board({
   };
 
   return (
-    <div className="board" role="group" aria-label={label}>
+    <div
+      className="board"
+      role="group"
+      aria-label={label}
+      aria-describedby={keyboardEnabled ? instructionsId : undefined}
+    >
+      {keyboardEnabled && (
+        <span id={instructionsId} className="sr-only">
+          Стрелки перемещают между клетками. Enter или пробел отмечают карточку во время поиска.
+        </span>
+      )}
       {player.board.map((itemId, index) => {
         const item = getItem(itemId);
         const name = item?.name ?? 'Картинка';
@@ -92,7 +120,12 @@ export function Board({
           <motion.button
             key={itemId}
             type="button"
-            disabled={!isTappable}
+            ref={(button) => { tileRefs.current[index] = button; }}
+            disabled={!keyboardEnabled}
+            aria-disabled={!isTappable}
+            tabIndex={keyboardEnabled && index === tabStop ? 0 : -1}
+            onFocus={keyboardEnabled ? () => setFocusIndex(index) : undefined}
+            onKeyDown={keyboardEnabled ? (event) => handleArrow(event, index) : undefined}
             onClick={() => handleTap(itemId)}
             className={[
               'tile',

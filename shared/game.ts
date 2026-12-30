@@ -7,7 +7,8 @@ export function shuffle<T>(items: readonly T[], random: RandomFn = Math.random):
   const result = [...items];
   for (let i = result.length - 1; i > 0; i -= 1) {
     const raw = random();
-    const j = Math.min(i, Math.floor((Number.isFinite(raw) ? raw : 0) * (i + 1)));
+    const sample = Number.isFinite(raw) ? Math.max(0, raw) : 0;
+    const j = Math.min(i, Math.floor(sample * (i + 1)));
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
@@ -29,8 +30,10 @@ const COL_LINES: number[][] = Array.from({ length: BOARD_SIZE }, (_, col) =>
   Array.from({ length: BOARD_SIZE }, (_, row) => row * BOARD_SIZE + col),
 );
 
+const WINNING_LINES = [...ROW_LINES, ...COL_LINES];
+
 export function allWinningLines(): number[][] {
-  return [...ROW_LINES, ...COL_LINES];
+  return WINNING_LINES.map((line) => [...line]);
 }
 
 /**
@@ -39,7 +42,9 @@ export function allWinningLines(): number[][] {
  */
 export function getWinningLines(markedIndexes: Iterable<number>): number[][] {
   const markedSet = markedIndexes instanceof Set ? markedIndexes : new Set(markedIndexes);
-  return allWinningLines().filter((line) => line.every((index) => markedSet.has(index)));
+  return WINNING_LINES
+    .filter((line) => line.every((index) => markedSet.has(index)))
+    .map((line) => [...line]);
 }
 
 function markedIndexes(board: readonly string[], marked: Iterable<string>): Set<number> {

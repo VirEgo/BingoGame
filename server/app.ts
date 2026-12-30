@@ -44,7 +44,7 @@ interface InternalPlayer {
 interface InternalRoom {
   code: string;
   createdAt: number;
-  updatedAt: number;
+  expiryTimer: ReturnType<typeof setTimeout> | null;
   phase: 'lobby' | 'playing' | 'finished';
   round: number;
   players: InternalPlayer[];
@@ -91,7 +91,7 @@ const ERRORS: Record<ErrorCode, string> = {
   NOT_IN_ROOM: 'Вы не в комнате. Обновите страницу.',
   NOT_YOUR_TURN: 'Сейчас ход соперника.',
   WRONG_PHASE: 'Сейчас это действие недоступно.',
-  NO_OPPONENT: 'Соперник уже вышел — создайте новую комнату.',
+  NO_OPPONENT: 'Соперник не в сети или уже вышел из комнаты.',
   DECK_EMPTY: 'Карточки закончились.',
   SEARCH_ACTIVE: 'Сначала дождитесь, пока оба игрока ищут карточку.',
   SEARCH_ENDED: 'Время на поиск уже вышло.',
@@ -174,6 +174,7 @@ function toPublicPlayer(player: InternalPlayer): PublicPlayer {
 function toPublicRoom(room: InternalRoom): PublicRoom {
   return {
     code: room.code,
+    serverNow: Date.now(),
     phase: room.phase,
     round: room.round,
     players: [...room.players].sort((a, b) => a.slot - b.slot).map(toPublicPlayer),
@@ -230,7 +231,6 @@ function startRound(room: InternalRoom): void {
     player.rematch = false;
     player.marked = [];
   }
-  room.updatedAt = Date.now();
 }
 
 function resetForLobby(room: InternalRoom): void {
@@ -251,7 +251,6 @@ function resetForLobby(room: InternalRoom): void {
     player.ready = false;
     player.rematch = false;
   }
-  room.updatedAt = Date.now();
 }
 
 function drawCard(room: InternalRoom, active: InternalPlayer, searchWindowMs: number): void {
@@ -275,18 +274,30 @@ function drawCard(room: InternalRoom, active: InternalPlayer, searchWindowMs: nu
     winningCells: emptyLinePair(),
   };
   room.searchEndsAt = now + searchWindowMs;
-  room.updatedAt = now;
 }
 
 export interface GameServerOptions {
   searchWindowMs?: number;
+  maxRoomAgeMs?: number;
+  disconnectedRoomTtlMs?: number;
+  clientDir?: string;
+  requireClient?: boolean;
 }
 
 export function createGameServer(options: GameServerOptions = {}): GameServer {
-  const searchWindowMs =
-    typeof options.searchWindowMs === 'number' && options.searchWindowMs > 0
-      ? options.searchWindowMs
-      : SEARCH_WINDOW_MS;
+  const searchWindowMs = options.searchWindowMs ?? SEARCH_WINDOW_MS;
+  const maxRoomAgeMs = options.maxRoomAgeMs ?? MAX_ROOM_AGE_MS;
+  const disconnectedRoomTtlMs = options.disconnectedRoomTtlMs ?? DISCONNECTED_ROOM_TTL_MS;
+  for (const ms of [searchWindowMs, maxRoomAgeMs, disconnectedRoomTtlMs]) {
+    if (!Number.isSafeInteger(ms) || ms < 1 || ms > 2_147_483_647) {
+      throw new RangeError('Таймер должен быть положительным целым числом миллисекунд.');
+    }
+  }
+  const distDir = path.resolve(options.clientDir ?? 'dist');
+  const indexHtml = path.join(distDir, 'index.html');
+  if (options.requireClient && !existsSync(indexHtml)) {
+    throw new Error('Не найдена сборка клиента dist/index.html. Сначала выполните npm run build.');
+  }
   const rooms = new Map<string, InternalRoom>();
   const app = express();
   app.disable('x-powered-by');
@@ -329,6 +340,9 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     else if (line0) winner = 0;
     else if (line1) winner = 1;
 
+    const exhausted = winner === null && room.deck.length === 0;
+    if (exhausted) winner = 'draw';
+
     const nextTurn = winner === null ? otherSlot(move.by) : null;
     if (nextTurn !== null) room.turn = nextTurn;
 
@@ -341,11 +355,9 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     if (winner !== null) {
       room.phase = 'finished';
       room.winner = winner;
-      room.finishReason = 'line';
+      room.finishReason = exhausted ? 'deck-empty' : 'line';
       room.winningLines = cloneLinePair(lines);
     }
-
-    room.updatedAt = Date.now();
   }
 
   function scheduleSearchEnd(room: InternalRoom): void {
@@ -386,10 +398,41 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     return { room, player };
   }
 
+  function forgetRoom(room: InternalRoom): void {
+    clearSearchTimer(room);
+    if (room.expiryTimer !== null) clearTimeout(room.expiryTimer);
+    room.expiryTimer = null;
+    rooms.delete(room.code);
+  }
+
+  // Set a deadline per room instead of sweeping up to ten minutes late. A resume
+  // cancels only the disconnected grace period, never the absolute lifetime.
+  function scheduleExpiry(room: InternalRoom): void {
+    if (room.expiryTimer !== null) clearTimeout(room.expiryTimer);
+    const lifetimeLeft = Math.max(0, room.createdAt + maxRoomAgeMs - Date.now());
+    const delay = room.players.some((player) => player.connected)
+      ? lifetimeLeft
+      : Math.min(lifetimeLeft, disconnectedRoomTtlMs);
+    room.expiryTimer = setTimeout(() => {
+      if (rooms.get(room.code) !== room) return;
+      for (const player of room.players) {
+        const member = player.socketId ? io.sockets.sockets.get(player.socketId) : undefined;
+        if (!member) continue;
+        member.emit('room:closed', { code: room.code, reason: 'expired' });
+        member.leave(channel(room.code));
+        member.data = {};
+      }
+      forgetRoom(room);
+    }, delay);
+    room.expiryTimer.unref();
+  }
+
   function bindSocket(socket: GameSocket, room: InternalRoom, player: InternalPlayer): void {
     socket.data = { code: room.code, playerId: player.id };
+    player.connected = true;
     player.socketId = socket.id;
     socket.join(channel(room.code));
+    scheduleExpiry(room);
   }
 
   function removePlayer(room: InternalRoom, playerId: string): InternalRoom | null {
@@ -400,7 +443,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     clearSearchTimer(room);
     room.searchEndsAt = null;
     if (room.players.length === 0) {
-      rooms.delete(room.code);
+      forgetRoom(room);
       return null;
     }
 
@@ -420,7 +463,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       }
     }
 
-    room.updatedAt = Date.now();
+    scheduleExpiry(room);
     return room;
   }
 
@@ -436,8 +479,6 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
   io.on('connection', (socket) => {
     socket.on('room:create', (payload, callback) => {
       const reply = responder<CreateRoomResponse>(callback);
-      leaveCurrentRoom(socket);
-
       const name = sanitizeName(payload?.name);
       const code = generateCode();
       const starter = randomSlot();
@@ -445,7 +486,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       const room: InternalRoom = {
         code,
         createdAt: Date.now(),
-        updatedAt: Date.now(),
+        expiryTimer: null,
         phase: 'lobby',
         round: 0,
         players: [player],
@@ -462,6 +503,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
         startedAt: null,
       };
 
+      leaveCurrentRoom(socket);
       rooms.set(code, room);
       bindSocket(socket, room, player);
       reply({ ok: true, room: toPublicRoom(room), playerId: player.id, token: player.token });
@@ -489,11 +531,16 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     socket.on('room:join', (payload, callback) => {
       const reply = responder<CreateRoomResponse>(callback);
       const code = normalizeCode(payload?.code);
-      leaveCurrentRoom(socket);
 
       const room = code ? rooms.get(code) : undefined;
       if (!room) {
         reply(fail('ROOM_NOT_FOUND'));
+        return;
+      }
+      const current = getMembership(socket);
+      if (current?.room === room) {
+        const { player } = current;
+        reply({ ok: true, room: toPublicRoom(room), playerId: player.id, token: player.token });
         return;
       }
       if (room.phase !== 'lobby') {
@@ -508,8 +555,8 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       const name = sanitizeName(payload?.name);
       const freeSlot: PlayerSlot = room.players.some((player) => player.slot === 0) ? 1 : 0;
       const player = createPlayer(name, freeSlot, socket.id);
+      leaveCurrentRoom(socket);
       room.players.push(player);
-      room.updatedAt = Date.now();
       bindSocket(socket, room, player);
       reply({ ok: true, room: toPublicRoom(room), playerId: player.id, token: player.token });
       broadcast(room);
@@ -538,14 +585,13 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       if (player.socketId && player.socketId !== socket.id) {
         const previous = io.sockets.sockets.get(player.socketId);
         if (previous) {
+          previous.emit('room:closed', { code: room.code, reason: 'replaced' });
           previous.leave(channel(room.code));
           previous.data = {};
         }
       }
 
       bindSocket(socket, room, player);
-      player.connected = true;
-      room.updatedAt = Date.now();
       reply({ ok: true, room: toPublicRoom(room), playerId: player.id });
       broadcast(room);
     });
@@ -572,9 +618,8 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       }
 
       player.ready = payload.ready;
-      room.updatedAt = Date.now();
 
-      if (payload.ready && room.players.length === 2 && room.players.every((p) => p.ready)) {
+      if (payload.ready && room.players.length === 2 && room.players.every((p) => p.connected && p.ready)) {
         startRound(room);
       }
 
@@ -600,6 +645,10 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       }
       if (player.slot !== room.turn) {
         reply(fail('NOT_YOUR_TURN'));
+        return;
+      }
+      if (!room.players.some((other) => other.slot !== player.slot && other.connected)) {
+        reply(fail('NO_OPPONENT'));
         return;
       }
       if (room.deck.length === 0) {
@@ -642,7 +691,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
         reply(fail('SEARCH_ENDED'));
         return;
       }
-      if (Date.now() > endsAt) {
+      if (Date.now() >= endsAt) {
         finalizeSearch(room);
         reply(fail('SEARCH_ENDED'));
         broadcast(room);
@@ -657,7 +706,6 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
 
       if (!player.marked.includes(itemId)) {
         player.marked.push(itemId);
-        room.updatedAt = Date.now();
       }
       reply({ ok: true });
 
@@ -683,8 +731,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       }
 
       player.rematch = true;
-      room.updatedAt = Date.now();
-      if (room.players.every((candidate) => candidate.rematch)) {
+      if (room.players.every((candidate) => candidate.connected && candidate.rematch)) {
         resetForLobby(room);
       }
       reply({ ok: true });
@@ -694,27 +741,25 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     socket.on('room:leave', (payload, callback) => {
       const reply = responder<SimpleResponse>(callback);
       const membership = getMembership(socket);
-      let room: InternalRoom | undefined;
-      let player: InternalPlayer | undefined;
+      const code = normalizeCode(payload?.code);
+      const token = payload?.token;
 
       if (membership) {
-        room = membership.room;
-        player = membership.player;
-      } else {
-        const code = normalizeCode(payload?.code);
-        const token = typeof payload?.token === 'string' ? payload.token : '';
-        room = code ? rooms.get(code) : undefined;
-        player = room?.players.find((candidate) => candidate.token === token);
-      }
-
-      socket.data = {};
-      if (room) socket.leave(channel(room.code));
-      if (!room || !player) {
+        // A delayed leave from a previous route must not remove the current seat.
+        const sameRoom = payload?.code === undefined || membership.room.code === code;
+        const samePlayer = token === undefined || membership.player.token === token;
+        if (sameRoom && samePlayer) {
+          leaveCurrentRoom(socket);
+        }
         reply({ ok: true });
         return;
       }
 
-      const remaining = removePlayer(room, player.id);
+      // A reconnect may flush an explicit leave before it resumes its seat.
+      // Never let an old tab evict the socket currently bound to that seat.
+      const room = rooms.get(code);
+      const player = room?.players.find((p) => !p.connected && p.token === token);
+      const remaining = room && player ? removePlayer(room, player.id) : null;
       reply({ ok: true });
       if (remaining) broadcast(remaining);
     });
@@ -724,7 +769,9 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       if (!membership) return;
       membership.player.connected = false;
       membership.player.socketId = null;
-      membership.room.updatedAt = Date.now();
+      membership.player.ready = false;
+      membership.player.rematch = false;
+      scheduleExpiry(membership.room);
       broadcast(membership.room);
     });
   });
@@ -733,12 +780,18 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     response.json({ ok: true, rooms: rooms.size, uptime: Math.round(process.uptime()) });
   });
 
-  const distDir = path.resolve(process.cwd(), 'dist');
-  const indexHtml = path.join(distDir, 'index.html');
   if (existsSync(indexHtml)) {
-    app.use(express.static(distDir, { index: false, maxAge: '1h' }));
+    app.use(express.static(distDir, {
+      index: false,
+      maxAge: '1h',
+      setHeaders(response, filename) {
+        if (filename === indexHtml) response.setHeader('Cache-Control', 'no-cache');
+      },
+    }));
     app.get(/^(?!\/(?:api|socket\.io)(?:\/|$)).*/, (request, response, next) => {
-      if (request.method !== 'GET' || !request.accepts('html')) {
+      const isAsset = request.path === '/assets' || request.path.startsWith('/assets/') ||
+        path.extname(request.path) !== '';
+      if (isAsset || !request.accepts('html')) {
         next();
         return;
       }
@@ -747,27 +800,8 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     });
   }
 
-  const cleanupTimer = setInterval(
-    () => {
-      const now = Date.now();
-      for (const [code, room] of rooms) {
-        const anyoneConnected = room.players.some((player) => player.connected);
-        const abandoned =
-          !anyoneConnected && now - room.updatedAt > DISCONNECTED_ROOM_TTL_MS;
-        const tooOld = now - room.createdAt > MAX_ROOM_AGE_MS;
-        if (abandoned || tooOld) {
-          clearSearchTimer(room);
-          rooms.delete(code);
-        }
-      }
-    },
-    10 * 60 * 1000,
-  );
-  cleanupTimer.unref();
-
   async function close(): Promise<void> {
-    clearInterval(cleanupTimer);
-    for (const room of rooms.values()) clearSearchTimer(room);
+    for (const room of rooms.values()) forgetRoom(room);
     await new Promise<void>((resolve) => {
       io.close(() => resolve());
     });

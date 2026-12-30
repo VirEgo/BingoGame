@@ -9,6 +9,7 @@ export interface RevealCardProps {
   move: LastMove | null;
   mySlot: PlayerSlot;
   searchEndsAt?: number | null;
+  searchDeadline: number | null;
   markedByMe?: boolean;
   markedByOpponent?: boolean;
 }
@@ -31,17 +32,14 @@ function otherSlot(slot: PlayerSlot): PlayerSlot {
   return slot === 0 ? 1 : 0;
 }
 
-function SearchTimer({ startedAt, endsAt }: { startedAt: number; endsAt: number }) {
-  const [mountedAt] = useState(() => Date.now());
-  const [now, setNow] = useState(mountedAt);
+function SearchTimer({ duration, deadline }: { duration: number; deadline: number }) {
+  const [now, setNow] = useState(() => performance.now());
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 80);
+    const timer = window.setInterval(() => setNow(performance.now()), 80);
     return () => window.clearInterval(timer);
   }, []);
 
-  const duration = Math.max(1, endsAt - startedAt);
-  const deadline = mountedAt + duration;
   const remaining = Math.max(0, deadline - now);
   const ratio = Math.min(1, Math.max(0, remaining / duration));
   const seconds = (remaining / 1000).toFixed(1);
@@ -67,6 +65,7 @@ export function RevealCard({
   move,
   mySlot,
   searchEndsAt = null,
+  searchDeadline,
   markedByMe = false,
   markedByOpponent = false,
 }: RevealCardProps) {
@@ -144,8 +143,8 @@ export function RevealCard({
         </AnimatePresence>
       </div>
 
-      {searching && move && searchEndsAt !== null && (
-        <SearchTimer key={move.at} startedAt={move.at} endsAt={searchEndsAt} />
+      {searching && move && searchEndsAt !== null && searchDeadline !== null && (
+        <SearchTimer key={move.at} duration={Math.max(1, searchEndsAt - move.at)} deadline={searchDeadline} />
       )}
 
       <div className="reveal__chips" aria-hidden="true">

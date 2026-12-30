@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { sounds } from '../lib/sound';
 
@@ -10,6 +10,26 @@ export function StartCurtain({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0);
   const reduce = useReducedMotion();
   const onDoneRef = useRef(onDone);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const room = dialog.closest('.room');
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      // The lobby's Ready button is removed when play starts. Give keyboard
+      // users a meaningful next stop if native focus restoration had no target.
+      if (document.activeElement === document.body && !document.querySelector(':modal')) {
+        const next =
+          room?.querySelector<HTMLButtonElement>('.game__draw-button:enabled') ??
+          room?.querySelector<HTMLButtonElement>('.turn-player--button');
+        next?.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   useEffect(() => {
     onDoneRef.current = onDone;
@@ -41,9 +61,11 @@ export function StartCurtain({ onDone }: { onDone: () => void }) {
     : ({ type: 'spring', stiffness: 320, damping: 22 } as const);
 
   return (
-    <motion.div
+    <motion.dialog
       className="curtain"
-      role="dialog"
+      ref={dialogRef}
+      style={{ width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: 0, border: 0 }}
+      onCancel={(event) => event.preventDefault()}
       aria-modal="true"
       aria-label="Отсчёт перед началом раунда"
       initial={{ opacity: 0 }}
@@ -74,7 +96,7 @@ export function StartCurtain({ onDone }: { onDone: () => void }) {
         </div>
 
         <p className="curtain__hint">
-          {isGo ? 'Первый ход — за тем, кто первым найдёт кнопку.' : 'Вдохните. Сейчас всё начнётся.'}
+          {isGo ? 'Сейчас увидите, чей первый ход.' : 'Вдохните. Сейчас всё начнётся.'}
         </p>
 
         <div className="curtain__dots" aria-hidden="true">
@@ -83,6 +105,6 @@ export function StartCurtain({ onDone }: { onDone: () => void }) {
           ))}
         </div>
       </div>
-    </motion.div>
+    </motion.dialog>
   );
 }

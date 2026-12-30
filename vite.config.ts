@@ -2,6 +2,8 @@ import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
+const backend = `http://127.0.0.1:${process.env.PORT || 3001}`;
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -15,11 +17,11 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        target: backend,
         changeOrigin: true,
       },
       '/socket.io': {
-        target: 'http://localhost:3001',
+        target: backend,
         ws: true,
         changeOrigin: true,
       },

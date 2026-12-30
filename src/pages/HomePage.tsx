@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -19,7 +19,7 @@ import { Brand } from '../components/Brand';
 import { ItemArt } from '../components/ItemArt';
 import { RulesDialog } from '../components/RulesDialog';
 import { SoundToggle } from '../components/SoundToggle';
-import { socket } from '../lib/socket';
+import { createGameSocket } from '../lib/socket';
 import {
   ROOM_CODE_LENGTH,
   loadName,
@@ -67,6 +67,17 @@ export function HomePage() {
   const [name, setName] = useState(loadName);
   const [code, setCode] = useState('');
   const [pending, setPending] = useState(false);
+  const [socket] = useState(createGameSocket);
+  const active = useRef(false);
+  const submitting = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    socket.connect();
+    return () => {
+      active.current = false;
+      socket.disconnect();
+    };
+  }, [socket]);
   const [error, setError] = useState<string | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
 
@@ -75,9 +86,9 @@ export function HomePage() {
     setError(null);
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) return;
+    if (submitting.current) return;
 
     const cleanName = name.trim().slice(0, 18) || 'Гость';
 
@@ -93,35 +104,29 @@ export function HomePage() {
       return;
     }
 
+    // Let the first click wait for the initial handshake; Socket.IO removes
+    // this route-local packet from its buffer if the acknowledgement times out.
+    if (!socket.connected) socket.connect();
+    submitting.current = true;
     setPending(true);
     setError(null);
     saveName(cleanName);
 
-    let settled = false;
-    const timer = window.setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      setPending(false);
-      setError('Не получилось связаться с сервером. Проверьте соединение и попробуйте ещё раз.');
-    }, 9000);
-
-    socket.emit('room:create', { name: cleanName }, (response) => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      setPending(false);
-
+    try {
+      const response = await socket.timeout(9000).emitWithAck('room:create', { name: cleanName });
+      if (!active.current) return;
       if (!response.ok) {
         setError(response.error);
         return;
       }
-
-      saveRoomSession(response.room.code, {
-        token: response.token,
-        playerId: response.playerId,
-      });
+      saveRoomSession(response.room.code, { token: response.token, playerId: response.playerId });
       navigate(`/room/${response.room.code}`);
-    });
+    } catch {
+      if (active.current) setError('Не получилось связаться с сервером. Проверьте соединение и попробуйте ещё раз.');
+    } finally {
+      submitting.current = false;
+      if (active.current) setPending(false);
+    }
   };
 
   const squiggleInitial = reduce ? { pathLength: 1 } : { pathLength: 0 };
@@ -332,7 +337,7 @@ export function HomePage() {
                 {mode === 'create' ? (
                   <>
                     Уже есть код комнаты?{' '}
-                    <button type="button" className="link-button" onClick={() => switchMode('join')}>
+                    <button type="button" className="link-button" disabled={pending} onClick={() => switchMode('join')}>
                       Войти по коду
                     </button>
                   </>
@@ -342,6 +347,7 @@ export function HomePage() {
                     <button
                       type="button"
                       className="link-button"
+                      disabled={pending}
                       onClick={() => switchMode('create')}
                     >
                       <Plus size={14} aria-hidden="true" />
@@ -366,7 +372,7 @@ export function HomePage() {
               <h2 id="how-title">Как проходит тихий вечер</h2>
             </div>
             <p className="how__lead">
-              Без таймеров и спешки: только вы, соперник и 36 картинок, которые уже ждут своей
+              Между ходами можно не спешить. За столом только вы, соперник и 36 картинок, которые ждут своей
               очереди.
             </p>
           </div>

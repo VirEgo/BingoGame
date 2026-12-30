@@ -9,6 +9,9 @@ export interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: 'default' | 'warning';
+  confirmDisabled?: boolean;
+  message?: string | null;
+  onGoHome?: () => void;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -20,6 +23,9 @@ export function ConfirmDialog({
   confirmLabel = 'Подтвердить',
   cancelLabel = 'Остаться',
   tone = 'default',
+  confirmDisabled,
+  message,
+  onGoHome,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -39,6 +45,7 @@ export function ConfirmDialog({
         </span>
         <h2 id={titleId}>{title}</h2>
         <p className="confirm__text">{description}</p>
+        {message && <p className="confirm__text" role="status">{message}</p>}
         <div className="confirm__actions">
           <button type="button" className="btn btn--ghost" onClick={onCancel}>
             {cancelLabel}
@@ -46,10 +53,14 @@ export function ConfirmDialog({
           <button
             type="button"
             className={tone === 'warning' ? 'btn btn--danger' : 'btn btn--primary'}
+            disabled={confirmDisabled}
             onClick={onConfirm}
           >
             {confirmLabel}
           </button>
+          {onGoHome && <button type="button" className="btn btn--ghost" onClick={onGoHome}>
+            На главную без подтверждения выхода
+          </button>}
         </div>
       </div>
     </Modal>
