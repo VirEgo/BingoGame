@@ -282,7 +282,7 @@ function JoinedRoom({ session, room, me, opponent }: JoinedRoomProps) {
             };
 
   return (
-    <div className="room">
+    <div className="room" data-game-theme={room.theme ?? 'classic'} data-room-phase={room.phase}>
       <header className="room-header container">
         <Brand />
 

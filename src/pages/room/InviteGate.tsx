@@ -34,7 +34,7 @@ interface ClosedCopy {
 function closedCopy(gate: GateInfo): ClosedCopy {
   if (gate.phase === 'playing') {
     return {
-      art: 'ghost',
+      art: gate.theme === 'new-year' ? 'ny-clock' : 'ghost',
       eyebrow: 'Игра уже идёт',
       title: 'Эта партия началась без вас',
       text: 'Когда раунд закончится, попросите у хозяина новую ссылку — или создайте свою комнату. Это займёт полминуты.',
@@ -43,7 +43,7 @@ function closedCopy(gate: GateInfo): ClosedCopy {
 
   if (gate.phase === 'finished') {
     return {
-      art: 'candle',
+      art: gate.theme === 'new-year' ? 'ny-candle' : 'candle',
       eyebrow: 'Раунд завершён',
       title: 'Здесь уже доиграли',
       text: 'Попросите прислать новую ссылку после реванша или начните свою комнату — стол накроется так же уютно.',
@@ -51,7 +51,7 @@ function closedCopy(gate: GateInfo): ClosedCopy {
   }
 
   return {
-    art: 'web',
+    art: gate.theme === 'new-year' ? 'ny-snow-globe' : 'web',
     eyebrow: 'Мест больше нет',
     title: 'За столом уже двое',
     text: 'Похоже, ссылка предназначалась кому-то другому. Создайте свою комнату и позовите своего человека.',
@@ -75,7 +75,7 @@ export function InviteGate({ gate, joining, connected, joinError, onJoin, onHome
   const closed = closedCopy(gate);
 
   return (
-    <div className="gate">
+    <div className="gate" data-game-theme={gate.theme}>
       <header className="site-header container">
         <Brand />
         <div className="site-header__actions">
@@ -91,7 +91,7 @@ export function InviteGate({ gate, joining, connected, joinError, onJoin, onHome
               <div className="gate__host-text">
                 <p className="eyebrow">Вас приглашает</p>
                 <h1 id="gate-title">{gate.hostName}</h1>
-                <p className="gate__meta">Комната {gate.code} · ждёт второго игрока</p>
+                <p className="gate__meta">Комната {gate.code} · {gate.theme === 'new-year' ? 'новогодний набор' : 'ждёт второго игрока'}</p>
               </div>
               <span className="gate__invite-stamp" aria-hidden="true">
                 <Star size={22} fill="currentColor" />

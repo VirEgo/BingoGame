@@ -1,5 +1,5 @@
-import { ITEM_IDS, type ItemId } from './catalog';
-import { BOARD_CELLS, BOARD_SIZE } from './types';
+import { getItemIds, type ItemId } from './catalog';
+import { BOARD_CELLS, BOARD_SIZE, type GameTheme } from './types';
 
 export type RandomFn = () => number;
 
@@ -14,12 +14,12 @@ export function shuffle<T>(items: readonly T[], random: RandomFn = Math.random):
   return result;
 }
 
-export function createBoard(random: RandomFn = Math.random): ItemId[] {
-  return shuffle(ITEM_IDS, random).slice(0, BOARD_CELLS);
+export function createBoard(random: RandomFn = Math.random, theme: GameTheme = 'classic'): ItemId[] {
+  return shuffle(getItemIds(theme), random).slice(0, BOARD_CELLS);
 }
 
-export function createDeck(random: RandomFn = Math.random): ItemId[] {
-  return shuffle(ITEM_IDS, random);
+export function createDeck(random: RandomFn = Math.random, theme: GameTheme = 'classic'): ItemId[] {
+  return shuffle(getItemIds(theme), random);
 }
 
 const ROW_LINES: number[][] = Array.from({ length: BOARD_SIZE }, (_, row) =>

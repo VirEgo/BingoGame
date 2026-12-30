@@ -9,6 +9,7 @@ import './styles/board.css';
 import './styles/home.css';
 import './styles/lobby.css';
 import './styles/game.css';
+import './styles/seasonal.css';
 import App from './App';
 import { unlockAudio } from './lib/sound';
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import type { GameTheme } from '@shared/types';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -11,7 +12,9 @@ import {
   LockKeyhole,
   LogIn,
   Plus,
+  Snowflake,
   Sparkles,
+  Leaf,
 } from 'lucide-react';
 import { Brand } from '../components/Brand';
 import { ItemArt } from '../components/ItemArt';
@@ -20,12 +23,16 @@ import { SoundToggle } from '../components/SoundToggle';
 import { isPagesBuild, onlineUnavailable } from '../lib/deployment';
 import heroLarge from '../assets/evening-table.webp';
 import heroSmall from '../assets/evening-table-480.webp';
+import winterLarge from '../assets/winter-evening.webp';
+import winterSmall from '../assets/winter-evening-480.webp';
 import { waitForGameConnection } from '../lib/connectWait';
 import { createGameSocket } from '../lib/socket';
 import {
   ROOM_CODE_LENGTH,
+  loadGameTheme,
   loadName,
   normalizeCode,
+  saveGameTheme,
   saveName,
   saveRoomSession,
 } from '../lib/storage';
@@ -34,16 +41,19 @@ const HOW_STEPS = [
   {
     title: 'Позовите своего',
     art: 'key',
+    winterArt: 'ny-postcard',
     text: 'Создайте комнату и отправьте ссылку. Второй игрок просто введёт имя — без регистрации и лишних кнопок.',
   },
   {
     title: 'Открывайте карточки',
     art: 'mushroom',
+    winterArt: 'ny-bauble',
     text: 'По очереди открывайте карточки из общей колоды. Выпавший предмет оба игрока ищут на своём поле и отмечают за десять секунд.',
   },
   {
     title: 'Соберите пять в ряд',
     art: 'star',
+    winterArt: 'ny-star',
     text: 'Горизонталь или вертикаль — и победа ваша. Диагонали не считаем. Если ряд совпал у обоих, это ничья.',
   },
 ];
@@ -56,6 +66,14 @@ export function HomePage() {
 
   const [mode, setMode] = useState<EntryMode>('create');
   const [name, setName] = useState(loadName);
+  const [theme, setTheme] = useState<GameTheme>(loadGameTheme);
+  const winter = theme === 'new-year';
+  const illustration = winter ? winterLarge : heroLarge;
+  const smallIllustration = winter ? winterSmall : heroSmall;
+  const chooseTheme = (next: GameTheme) => {
+    setTheme(next);
+    saveGameTheme(next);
+  };
   const [code, setCode] = useState('');
   const [pending, setPending] = useState(false);
   const [socket] = useState(createGameSocket);
@@ -107,7 +125,7 @@ export function HomePage() {
     try {
       await waitForGameConnection(socket, controller.signal);
       if (!active.current || controller.signal.aborted) return;
-      const response = await socket.timeout(9000).emitWithAck('room:create', { name: cleanName });
+      const response = await socket.timeout(9000).emitWithAck('room:create', { name: cleanName, theme });
       if (!active.current) return;
       if (!response.ok) {
         setError(response.error);
@@ -125,7 +143,7 @@ export function HomePage() {
   };
 
   return (
-    <div className="home">
+    <div className="home" data-game-theme={theme}>
       <header className="site-header container">
         <Brand />
         <div className="site-header__actions">
@@ -145,9 +163,12 @@ export function HomePage() {
       <main>
         <section className="hero container" aria-labelledby="hero-title">
           <div className="hero__copy">
+            {winter && <p className="winter-kicker"><Snowflake size={14} aria-hidden="true" /> Новогодняя коллекция</p>}
             <h1 id="hero-title" className="hero__title">Тихое бинго</h1>
             <p className="hero__lead">
-              Пять картинок в ряд, тёплый свет и немного осенней магии.
+              {winter
+                ? 'За окном снег. На столе — 36 новогодних картинок.'
+                : 'Пять картинок в ряд, тёплый свет и немного осенней магии.'}
             </p>
             <p className="hero__intro">
               Позовите близкого человека — и устройте тихий вечер, который запомнится.
@@ -156,10 +177,10 @@ export function HomePage() {
 
           <picture className="hero-art">
             <img
-              src={heroLarge}
-              srcSet={`${heroSmall} 480w, ${heroLarge} 1200w`}
+              src={illustration}
+              srcSet={`${smallIllustration} 480w, ${illustration} 1200w`}
               sizes="(max-width: 679px) calc(100vw - 32px), (max-width: 1199px) 46vw, 630px"
-              alt="Тёплый свет лампы, чай и тыква у осеннего окна"
+              alt={winter ? 'Чашка чая, подарки и игрушечный снеговик у заснеженного окна' : 'Тёплый свет лампы, чай и тыква у осеннего окна'}
               width={1200}
               height={800}
               fetchPriority="high"
@@ -202,6 +223,22 @@ export function HomePage() {
                   placeholder="Например, Саша"
                 />
               </div>
+
+              {mode === 'create' && (
+                <fieldset className="deck-choice" disabled={pending}>
+                  <legend className="field-label">Набор картинок</legend>
+                  <div className="deck-choice__options">
+                    <label className="deck-choice__option">
+                      <input type="radio" name="game-theme" value="new-year" checked={winter} onChange={() => chooseTheme('new-year')} />
+                      <span><Snowflake size={16} aria-hidden="true" /> Новогодний</span>
+                    </label>
+                    <label className="deck-choice__option">
+                      <input type="radio" name="game-theme" value="classic" checked={!winter} onChange={() => chooseTheme('classic')} />
+                      <span><Leaf size={16} aria-hidden="true" /> Классический</span>
+                    </label>
+                  </div>
+                </fieldset>
+              )}
 
               <AnimatePresence initial={false}>
                 {mode === 'join' && (
@@ -311,7 +348,7 @@ export function HomePage() {
           <ol className="how__grid">
             {HOW_STEPS.map((step, index) => (
               <li key={step.title} className="how-card">
-                <span className="how-card__art" aria-hidden="true"><ItemArt id={step.art} /></span>
+                <span className="how-card__art" aria-hidden="true"><ItemArt id={winter ? step.winterArt : step.art} /></span>
                 <div>
                   <span className="how-card__number" aria-hidden="true">0{index + 1}</span>
                   <h3>{step.title}</h3>

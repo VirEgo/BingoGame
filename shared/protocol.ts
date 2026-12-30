@@ -1,5 +1,6 @@
 import type {
   CreateRoomResponse,
+  GameTheme,
   PeekResponse,
   PublicRoom,
   ResumeRoomResponse,
@@ -7,14 +8,14 @@ import type {
 } from './types';
 
 export interface ClientToServerEvents {
-  'room:create': (payload: { name?: string }, callback: (response: CreateRoomResponse) => void) => void;
+  'room:create': (payload: { name?: string; theme?: GameTheme }, callback: (response: CreateRoomResponse) => void) => void;
   'room:peek': (payload: { code: string }, callback: (response: PeekResponse) => void) => void;
   'room:join': (
-    payload: { code: string; name?: string },
+    payload: { code: string; name?: string; supportsNewYear?: boolean },
     callback: (response: CreateRoomResponse) => void,
   ) => void;
   'room:resume': (
-    payload: { code: string; token: string },
+    payload: { code: string; token: string; supportsNewYear?: boolean },
     callback: (response: ResumeRoomResponse) => void,
   ) => void;
   'room:ready': (payload: { ready: boolean }, callback: (response: SimpleResponse) => void) => void;

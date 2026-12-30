@@ -2,6 +2,12 @@ export const BOARD_SIZE = 5;
 export const BOARD_CELLS = BOARD_SIZE * BOARD_SIZE;
 export const SEARCH_WINDOW_MS = 10000;
 
+export type GameTheme = 'classic' | 'new-year';
+
+export function isGameTheme(value: unknown): value is GameTheme {
+  return value === 'classic' || value === 'new-year';
+}
+
 export type PlayerSlot = 0 | 1;
 export type RoomPhase = 'lobby' | 'playing' | 'finished';
 export type FinishReason = 'line' | 'forfeit' | 'deck-empty';
@@ -29,6 +35,7 @@ export interface LastMove {
 }
 
 export interface PublicRoom {
+  theme: GameTheme;
   /** Server clock when the snapshot was generated (milliseconds since Unix epoch). */
   serverNow?: number;
   code: string;
@@ -52,6 +59,7 @@ export type ErrorCode =
   | 'RATE_LIMITED'
   | 'ROOM_CAPACITY'
   | 'ROOM_UNAVAILABLE'
+  | 'CLIENT_OUTDATED'
   | 'INVALID_TOKEN'
   | 'NEED_PLAYER'
   | 'NOT_IN_ROOM'
@@ -83,6 +91,7 @@ export type SimpleResponse = ApiResult;
 
 export interface RoomPeek {
   exists: boolean;
+  theme?: GameTheme;
   code?: string;
   phase?: RoomPhase;
   hostName?: string;

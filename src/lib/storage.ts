@@ -1,3 +1,6 @@
+import type { GameTheme } from '@shared/types';
+
+const THEME_KEY = 'tb:theme';
 const NAME_KEY = 'tb:name';
 const SOUND_KEY = 'tb:sound';
 const ROOM_KEY_PREFIX = 'tb:room:';
@@ -37,6 +40,18 @@ function write(store: Store, key: string, value: string | null): void {
 
 export function normalizeCode(value: string): string {
   return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, ROOM_CODE_LENGTH);
+}
+
+// Calendar defaults are evaluated only for a new table; invitations take their theme from the server.
+export function loadGameTheme(today = new Date()): GameTheme {
+  const saved = read('localStorage', THEME_KEY);
+  if (saved === 'classic' || saved === 'new-year') return saved;
+  const month = today.getMonth();
+  return month === 11 || (month === 0 && today.getDate() <= 14) ? 'new-year' : 'classic';
+}
+
+export function saveGameTheme(theme: GameTheme): void {
+  write('localStorage', THEME_KEY, theme);
 }
 
 export function loadName(): string {

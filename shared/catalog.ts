@@ -1,3 +1,6 @@
+import { NEW_YEAR_ITEMS } from './newYearCatalog';
+import type { GameTheme } from './types';
+
 export const TINTS = ['lilac', 'peach', 'mint', 'butter', 'rose', 'sky'] as const;
 
 export type Tint = (typeof TINTS)[number];
@@ -47,11 +50,21 @@ export const ITEMS = [
   { id: 'mirror', name: 'Зеркало', tint: 'lilac' },
 ] as const satisfies readonly CatalogItem[];
 
-export type ItemId = (typeof ITEMS)[number]['id'];
+export type ItemId = (typeof ITEMS | typeof NEW_YEAR_ITEMS)[number]['id'];
 
-export const ITEM_IDS: ItemId[] = ITEMS.map((item) => item.id);
+// Keep the original exports as the classic 36-card set for existing callers.
+export const ITEM_IDS = ITEMS.map((item) => item.id);
 
-export const ITEM_BY_ID = Object.fromEntries(ITEMS.map((item) => [item.id, item])) as Record<
+const IDS_BY_THEME: Record<GameTheme, readonly ItemId[]> = {
+  classic: ITEM_IDS,
+  'new-year': NEW_YEAR_ITEMS.map((item) => item.id),
+};
+
+export function getItemIds(theme: GameTheme): readonly ItemId[] {
+  return IDS_BY_THEME[theme];
+}
+
+export const ITEM_BY_ID = Object.fromEntries([...ITEMS, ...NEW_YEAR_ITEMS].map((item) => [item.id, item])) as Record<
   ItemId,
   CatalogItem
 >;

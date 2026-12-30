@@ -1,5 +1,5 @@
 import { initialConnectionMs } from './deployment';
-import type { PublicRoom, RoomPhase, SimpleResponse } from '@shared/types';
+import type { GameTheme, PublicRoom, RoomPhase, SimpleResponse } from '@shared/types';
 import type { ServerToClientEvents } from '@shared/protocol';
 import { clearRoomSession, loadRoomSession, ROOM_CODE_LENGTH, saveName, saveRoomSession } from './storage';
 import type { GameSocket } from './socket';
@@ -7,6 +7,7 @@ import { readSearchClock, type SearchClock } from './searchClock';
 
 export type EntryStatus = 'loading' | 'gate' | 'joined' | 'not-found' | 'error' | 'expired' | 'replaced';
 export interface GateInfo {
+  theme: GameTheme;
   code: string;
   hostName: string;
   playersCount: number;
@@ -160,7 +161,7 @@ export class RoomConnection {
 
   private async resume(epoch: number, token: string) {
     try {
-      const result = await this.socket.timeout(ACK_MS).emitWithAck('room:resume', { code: this.code, token });
+      const result = await this.socket.timeout(ACK_MS).emitWithAck('room:resume', { code: this.code, token, supportsNewYear: true });
       if (!this.current(epoch)) return;
       if (result.ok) {
         this.set({ room: result.room, playerId: result.playerId, status: 'joined', connected: true });
@@ -190,7 +191,7 @@ export class RoomConnection {
       } else {
         this.set({
           status: 'gate', connected: true, room: null, playerId: null,
-          gate: { code: this.code, hostName: result.hostName ?? 'Гость', playersCount: result.playersCount ?? 0,
+          gate: { code: this.code, theme: result.theme ?? 'classic', hostName: result.hostName ?? 'Гость', playersCount: result.playersCount ?? 0,
             phase: result.phase ?? 'lobby', canJoin: Boolean(result.canJoin) },
         });
       }
@@ -208,7 +209,7 @@ export class RoomConnection {
     const name = rawName.trim();
     this.set({ joining: true, joinError: null });
     try {
-      const result = await this.socket.timeout(ACK_MS).emitWithAck('room:join', { code: this.code, name });
+      const result = await this.socket.timeout(ACK_MS).emitWithAck('room:join', { code: this.code, name, supportsNewYear: true });
       if (!this.current(epoch)) return;
       if (result.ok) {
         this.token = result.token;

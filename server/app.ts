@@ -13,12 +13,13 @@ import type {
   ServerToClientEvents,
   SocketData,
 } from '../shared/protocol';
-import { SEARCH_WINDOW_MS } from '../shared/types';
+import { isGameTheme, SEARCH_WINDOW_MS } from '../shared/types';
 import type {
   ApiError,
   CreateRoomResponse,
   ErrorCode,
   FinishReason,
+  GameTheme,
   LastMove,
   PeekResponse,
   PlayerSlot,
@@ -45,6 +46,7 @@ interface InternalPlayer {
 
 interface InternalRoom {
   code: string;
+  readonly theme: GameTheme;
   createdAt: number;
   expiryTimer: ReturnType<typeof setTimeout> | null;
   phase: 'lobby' | 'playing' | 'finished';
@@ -90,6 +92,7 @@ const ERRORS: Record<ErrorCode, string> = {
   ROOM_NOT_FOUND: 'Комната не найдена. Проверьте код или попросите новую ссылку.',
   ROOM_FULL: 'В комнате уже играют двое.',
   ROOM_UNAVAILABLE: 'Эта игра уже началась или завершилась. Создайте новую комнату.',
+  CLIENT_OUTDATED: 'Обновите страницу для новогоднего набора.',
   INVALID_TOKEN: 'Не удалось восстановить вход в комнату.',
   NEED_PLAYER: 'Нужен второй игрок — отправьте другу ссылку.',
   NOT_IN_ROOM: 'Вы не в комнате. Обновите страницу.',
@@ -179,6 +182,7 @@ function toPublicRoom(room: InternalRoom): PublicRoom {
   return {
     code: room.code,
     serverNow: Date.now(),
+    theme: room.theme,
     phase: room.phase,
     round: room.round,
     players: [...room.players].sort((a, b) => a.slot - b.slot).map(toPublicPlayer),
@@ -194,7 +198,7 @@ function toPublicRoom(room: InternalRoom): PublicRoom {
   };
 }
 
-function createPlayer(name: string, slot: PlayerSlot, socketId: string | null): InternalPlayer {
+function createPlayer(name: string, slot: PlayerSlot, socketId: string | null, theme: GameTheme): InternalPlayer {
   return {
     id: randomUUID(),
     token: randomUUID(),
@@ -203,7 +207,7 @@ function createPlayer(name: string, slot: PlayerSlot, socketId: string | null): 
     connected: true,
     ready: false,
     rematch: false,
-    board: createBoard(),
+    board: createBoard(Math.random, theme),
     marked: [],
     socketId,
   };
@@ -220,7 +224,7 @@ function startRound(room: InternalRoom): void {
   clearSearchTimer(room);
   room.phase = 'playing';
   room.round += 1;
-  room.deck = createDeck();
+  room.deck = createDeck(Math.random, room.theme);
   room.drawn = [];
   room.lastMove = null;
   room.searchEndsAt = null;
@@ -250,7 +254,7 @@ function resetForLobby(room: InternalRoom): void {
   room.startedAt = null;
   room.turn = room.nextStarter;
   for (const player of room.players) {
-    player.board = createBoard();
+    player.board = createBoard(Math.random, room.theme);
     player.marked = [];
     player.ready = false;
     player.rematch = false;
@@ -494,11 +498,15 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       const denied = admission.create(rooms.size);
       if (denied) return reply(fail(denied));
       const name = sanitizeName(payload?.name);
+      // Clients predating themed decks create the original classic room.
+      const theme = payload?.theme === undefined ? 'classic' : payload.theme;
+      if (!isGameTheme(theme)) return reply(fail('BAD_REQUEST'));
       const code = generateCode();
       const starter = randomSlot();
-      const player = createPlayer(name, 0, socket.id);
+      const player = createPlayer(name, 0, socket.id, theme);
       const room: InternalRoom = {
         code,
+        theme,
         createdAt: Date.now(),
         expiryTimer: null,
         phase: 'lobby',
@@ -537,6 +545,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
         ok: true,
         exists: true,
         code: room.code,
+        theme: room.theme,
         phase: room.phase,
         hostName: room.players[0]?.name ?? 'Гость',
         playersCount: room.players.length,
@@ -553,6 +562,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
         reply(fail('ROOM_NOT_FOUND'));
         return;
       }
+      if (room.theme === 'new-year' && payload?.supportsNewYear !== true) return reply(fail('CLIENT_OUTDATED'));
       const current = getMembership(socket);
       if (current?.room === room) {
         const { player } = current;
@@ -570,7 +580,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
 
       const name = sanitizeName(payload?.name);
       const freeSlot: PlayerSlot = room.players.some((player) => player.slot === 0) ? 1 : 0;
-      const player = createPlayer(name, freeSlot, socket.id);
+      const player = createPlayer(name, freeSlot, socket.id, room.theme);
       leaveCurrentRoom(socket);
       room.players.push(player);
       bindSocket(socket, room, player);
@@ -592,6 +602,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
         reply(fail('INVALID_TOKEN'));
         return;
       }
+      if (room.theme === 'new-year' && payload?.supportsNewYear !== true) return reply(fail('CLIENT_OUTDATED'));
 
       const current = getMembership(socket);
       if (current && (current.room !== room || current.player !== player)) {

@@ -137,7 +137,7 @@ export function Lobby({
   return (
     <section className="lobby container" aria-labelledby="lobby-title">
       <div className="lobby__intro">
-        <p className="eyebrow">Комната {room.code} · лобби</p>
+        <p className="eyebrow">Комната {room.code} · {room.theme === 'new-year' ? 'Новогодний набор' : 'лобби'}</p>
         <h1 id="lobby-title">{heading}</h1>
         <p className="lobby__lead">{lead}</p>
       </div>
