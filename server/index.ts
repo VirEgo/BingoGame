@@ -1,4 +1,5 @@
 import { createGameServer } from './app';
+import { configuredOrigins } from './origins';
 
 const rawPort = process.env.PORT ?? '3001';
 const port = Number(rawPort);
@@ -6,7 +7,10 @@ if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port > 65535) {
   throw new Error('PORT должен быть целым числом от 0 до 65535.');
 }
 const host = process.env.HOST || undefined;
-const game = createGameServer({ requireClient: process.argv.includes('--require-client') });
+const game = createGameServer({
+  requireClient: process.argv.includes('--require-client'),
+  allowedOrigins: configuredOrigins(process.env.ALLOWED_ORIGINS, process.env.RENDER_EXTERNAL_URL),
+});
 
 game.httpServer.listen({ port, host }, () => {
   const address = game.httpServer.address();

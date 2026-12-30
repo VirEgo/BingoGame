@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  ChevronRight,
+  Grid2x2,
   Hourglass,
   LoaderCircle,
   Search,
@@ -62,18 +62,17 @@ function TurnPlayer({ player, isMe, active, statusOverride, onOpen }: TurnPlayer
 
   const content = (
     <>
-      <PlayerAvatar name={player.name} size="sm" />
+      {onOpen ? (
+        <span className="turn-player__peek" aria-hidden="true">
+          <Grid2x2 size={13} />
+          <span>поле</span>
+        </span>
+      ) : <PlayerAvatar name={player.name} size="sm" />}
       <span className="turn-player__info">
         <span className="turn-player__name">{player.name}</span>
         <span className="turn-player__status">
           <span className="turn-player__dot" aria-hidden="true" />
           <span className="turn-player__status-text">{status}</span>
-          {onOpen && (
-            <span className="turn-player__peek">
-              <span className="turn-player__peek-text">поле</span>
-              <ChevronRight size={12} aria-hidden="true" />
-            </span>
-          )}
         </span>
       </span>
     </>
@@ -178,14 +177,14 @@ export function Game({ room, me, opponent, connected, drawing, searchDeadline, o
       ? myMarkedCurrent
         ? 'отметил'
         : 'ищет'
-      : 'карточки нет'
+      : 'нет карты'
     : null;
   const opponentStatus = searchActive
     ? hitOpponent
       ? opponentMarkedCurrent
         ? 'отметил'
         : 'ищет'
-      : 'карточки нет'
+      : 'нет карты'
     : null;
 
   const currentItemName = currentItemId ? getItem(currentItemId)?.name ?? 'карточку' : 'карточку';
@@ -200,7 +199,7 @@ export function Game({ room, me, opponent, connected, drawing, searchDeadline, o
         ? 'Ждём соперника…'
         : drawing
           ? 'Открываем карточку…'
-          : isMyTurn ? 'Открыть карточку' : `${opponent.name} открывает…`;
+          : isMyTurn ? 'Открыть карточку' : 'Ход соперника';
 
   const drawHint = !connected
     ? 'Связь прервалась — восстанавливаем соединение.'
@@ -223,33 +222,6 @@ export function Game({ room, me, opponent, connected, drawing, searchDeadline, o
       </h1>
 
       <div className="game__layout">
-        <div className="game__board-panel">
-          <div className="game__board-head">
-            <div>
-              <p className="card-label">Ваше поле</p>
-              <p className="game__board-title">Соберите пять в ряд</p>
-            </div>
-            <span className="soft-badge">
-              <Sparkles size={14} aria-hidden="true" />
-              Отмечено {me.marked.length} из 25
-            </span>
-          </div>
-
-          <div
-            className={`game__board-wrap${searchActive ? ' game__board-wrap--searching' : ''}`}
-          >
-            <Board
-              player={me}
-              winningLine={room.finishReason === 'line' ? room.winningLines[me.slot] : null}
-              label="Ваше поле"
-              interactive={searchActive && connected && hitMe && !myMarkedCurrent}
-              targetItemId={targetItemId}
-              missedItemId={missedItemId}
-              onMark={onMark}
-            />
-          </div>
-        </div>
-
         <aside className="game__side" aria-label="Ход игры">
           <div className="turn-strip" role="group" aria-label="Очередь хода и колода">
             <TurnPlayer
@@ -291,15 +263,13 @@ export function Game({ room, me, opponent, connected, drawing, searchDeadline, o
               searchDeadline={searchDeadline}
               markedByMe={myMarkedCurrent}
               markedByOpponent={opponentMarkedCurrent}
-            />
-
-            {room.phase === 'finished' ? (
-              <div className="game__finished">
-                <Sparkles size={18} aria-hidden="true" />
-                Раунд завершён
-              </div>
-            ) : (
-              <>
+            >
+              {room.phase === 'finished' ? (
+                <div className="game__finished">
+                  <Sparkles size={18} aria-hidden="true" />
+                  Раунд завершён
+                </div>
+              ) : (
                 <button
                   type="button"
                   className="btn btn--primary btn--wide game__draw-button"
@@ -319,47 +289,73 @@ export function Game({ room, me, opponent, connected, drawing, searchDeadline, o
                   )}
                   <span className="game__draw-label">{drawLabel}</span>
                 </button>
-
-                <p className="game__draw-hint" aria-live="polite">
-                  {drawHint}
-                </p>
-              </>
-            )}
-
-            <div className="game__history" aria-label="Последние выпавшие карточки">
-              <span className="game__history-label">Выпали</span>
-              <div className="game__history-list">
-                <AnimatePresence initial={false} mode="popLayout">
-                  {history.map((itemId) => {
-                    const item = getItem(itemId);
-                    const name = item?.name ?? 'Картинка';
-                    return (
-                      <motion.span
-                        key={itemId}
-                        layout
-                        className={`history-token tone--${item?.tint ?? 'lilac'}`}
-                        role="img"
-                        aria-label={name}
-                        title={name}
-                        initial={reduce ? false : { opacity: 0, scale: 0.5, y: -8 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.5 }}
-                        transition={
-                          reduce
-                            ? { duration: 0 }
-                            : { type: 'spring', stiffness: 320, damping: 24 }
-                        }
-                      >
-                        <ItemArt id={itemId} />
-                      </motion.span>
-                    );
-                  })}
-                </AnimatePresence>
-                {history.length === 0 && <span className="game__history-empty">пока ничего</span>}
-              </div>
-            </div>
+              )}
+            </RevealCard>
           </div>
         </aside>
+
+        <div className="game__board-panel">
+          <div className="game__board-head">
+            <div>
+              <p className="card-label">Соберите пять в ряд</p>
+              <h2 className="game__board-title">Ваше поле</h2>
+            </div>
+            <span className="soft-badge">
+              <Sparkles size={14} aria-hidden="true" />
+              <span className="game__marked-label">Отмечено</span>{' '}{me.marked.length} из 25
+            </span>
+          </div>
+
+          <div
+            className={`game__board-wrap${searchActive ? ' game__board-wrap--searching' : ''}`}
+          >
+            <Board
+              player={me}
+              winningLine={room.finishReason === 'line' ? room.winningLines[me.slot] : null}
+              label="Ваше поле"
+              interactive={searchActive && connected && hitMe && !myMarkedCurrent}
+              targetItemId={targetItemId}
+              missedItemId={missedItemId}
+              onMark={onMark}
+            />
+          </div>
+        </div>
+
+        <div className="game__notes">
+          {room.phase !== 'finished' && <p className="game__draw-hint" aria-live="polite">{drawHint}</p>}
+          <div className="game__history" aria-label="Последние выпавшие карточки">
+            <span className="game__history-label">Выпали</span>
+            <div className="game__history-list">
+              <AnimatePresence initial={false} mode="popLayout">
+                {history.map((itemId) => {
+                  const item = getItem(itemId);
+                  const name = item?.name ?? 'Картинка';
+                  return (
+                    <motion.span
+                      key={itemId}
+                      layout
+                      className={`history-token tone--${item?.tint ?? 'lilac'}`}
+                      role="img"
+                      aria-label={name}
+                      title={name}
+                      initial={reduce ? false : { opacity: 0, scale: 0.5, y: -8 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.5 }}
+                      transition={
+                        reduce
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 320, damping: 24 }
+                      }
+                    >
+                      <ItemArt id={itemId} />
+                    </motion.span>
+                  );
+                })}
+              </AnimatePresence>
+              {history.length === 0 && <span className="game__history-empty">пока ничего</span>}
+            </div>
+          </div>
+        </div>
       </div>
 
       {peekVisible && opponent && (

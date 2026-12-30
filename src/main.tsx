@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, HashRouter } from 'react-router-dom';
 import '@fontsource-variable/comfortaa';
 import '@fontsource-variable/nunito';
 import './styles/tokens.css';
@@ -12,15 +12,18 @@ import './styles/game.css';
 import App from './App';
 import { unlockAudio } from './lib/sound';
 
+import { isPagesBuild } from './lib/deployment';
+
+const Router = isPagesBuild ? HashRouter : BrowserRouter;
 const container = document.getElementById('root');
 if (!container) {
   throw new Error('Не найден корневой контейнер приложения');
 }
 
 createRoot(container).render(
-  <BrowserRouter>
+  <Router>
     <App />
-  </BrowserRouter>,
+  </Router>,
 );
 
 const unlock = () => {

@@ -4,6 +4,8 @@ import { HomePage } from './pages/HomePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { RoomPage } from './pages/RoomPage';
 
+import { onlineUnavailable } from './lib/deployment';
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
@@ -17,7 +19,10 @@ export default function App() {
 
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/room/:code" element={<RoomPage />} />
+          <Route path="/room/:code" element={onlineUnavailable ? (
+            <NotFoundPage eyebrow="Онлайн-игра" title="Игровой сервер пока не подключён"
+              description="Войти в онлайн-комнату сейчас нельзя. Попробуйте открыть эту ссылку позже." />
+          ) : <RoomPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </div>

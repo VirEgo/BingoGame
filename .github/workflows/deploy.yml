@@ -1,0 +1,65 @@
+name: Verify and deploy Bingo to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    permissions:
+      contents: read
+      pages: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Verify the full-stack production entry
+        run: |
+          npm run build
+          npm run test:production
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v6.0.0
+      - name: Build static frontend for the actual Pages prefix
+        env:
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL }}
+        run: |
+          npm run build:client -- --mode pages --base "${PAGES_BASE_PATH%/}/"
+          node scripts/check-pages.mjs "${PAGES_BASE_PATH%/}/"
+      - name: Upload frontend only
+        uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: ./dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5.0.1

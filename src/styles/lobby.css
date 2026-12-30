@@ -112,11 +112,8 @@
   margin-bottom: 4px;
   padding: 14px;
   border-radius: 42px;
-  background: linear-gradient(160deg, #f0e8fb 0%, #fbe6dc 100%);
-  box-shadow:
-    0 24px 40px rgba(71, 54, 83, 0.14),
-    0 6px 0 #e0d1f0,
-    inset 0 2px 0 #fff;
+  background: var(--lilac-soft);
+  box-shadow: var(--shadow-card);
   rotate: -3deg;
 }
 
@@ -162,6 +159,7 @@
 .lobby__intro h1 {
   margin-top: 6px;
   font-size: clamp(1.85rem, 6vw, 2.65rem);
+  font-family: var(--font-story);
 }
 
 .lobby__lead {
@@ -229,8 +227,8 @@
 }
 
 .seat--ready {
-  border-color: rgba(78, 140, 119, 0.2);
-  background: linear-gradient(180deg, #eef8f2 0%, #e0f2e9 100%);
+  border-color: #bdc9b0;
+  background: var(--mint-soft);
 }
 
 .seat--offline .avatar {
@@ -319,7 +317,7 @@
 }
 
 .seat--empty {
-  border: 1.5px dashed rgba(71, 54, 83, 0.18);
+  border: 1.5px dashed rgba(88, 65, 45, 0.18);
   background: rgba(250, 245, 239, 0.55);
   box-shadow: none;
 }
@@ -334,7 +332,7 @@
   flex: none;
   width: 50px;
   height: 50px;
-  border: 1.5px dashed rgba(71, 54, 83, 0.22);
+  border: 1.5px dashed rgba(88, 65, 45, 0.22);
   border-radius: 18px;
   color: var(--muted);
 }
@@ -375,17 +373,14 @@
   flex: none;
   padding: 8px 14px;
   border-radius: 14px;
-  background: linear-gradient(180deg, #4a3d69, #3d3256);
+  background: var(--plum);
   color: #fff9f1;
   font-family: var(--font-display);
   font-size: 0.92rem;
   font-weight: 700;
   letter-spacing: 0.16em;
   line-height: 1.2;
-  box-shadow:
-    0 4px 0 var(--plum-deep),
-    0 10px 18px rgba(58, 47, 82, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px rgb(255 255 255 / 18%);
 }
 
 .invite-field {
@@ -394,9 +389,9 @@
   gap: 10px;
   padding: 6px 6px 6px 16px;
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: 14px;
   background: var(--surface-soft);
-  box-shadow: inset 0 2px 5px rgba(71, 54, 83, 0.05);
+  box-shadow: inset 0 2px 5px rgba(88, 65, 45, 0.05);
 }
 
 .invite-field__url {
@@ -478,7 +473,7 @@
   padding: clamp(8px, 2vw, 14px);
   border-radius: 26px;
   background: var(--surface-soft);
-  box-shadow: inset 0 2px 8px rgba(71, 54, 83, 0.07);
+  box-shadow: inset 0 2px 8px rgba(88, 65, 45, 0.07);
 }
 
 .lobby__board-wrap .board {

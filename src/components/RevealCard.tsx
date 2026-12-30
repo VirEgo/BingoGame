@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Sparkles, Timer } from 'lucide-react';
 import { getItem } from '@shared/catalog';
 import type { LastMove, PlayerSlot } from '@shared/types';
 import { ItemArt } from './ItemArt';
 
 export interface RevealCardProps {
+  children: ReactNode;
   move: LastMove | null;
   mySlot: PlayerSlot;
   searchEndsAt?: number | null;
@@ -46,11 +46,11 @@ function SearchTimer({ duration, deadline }: { duration: number; deadline: numbe
   const urgent = remaining > 0 && remaining <= Math.min(1600, duration * 0.35);
 
   return (
-    <div className={`search-timer${urgent ? ' search-timer--urgent' : ''}`} aria-hidden="true">
+    <div className={`search-timer${urgent ? ' search-timer--urgent' : ''}`} role="timer" aria-label="Время на поиск" aria-live="off">
       <div className="search-timer__head">
         <span className="search-timer__label">
           <Timer size={14} />
-          На поиск карточки
+          На поиск
         </span>
         <span className="search-timer__seconds">{seconds} с</span>
       </div>
@@ -62,6 +62,7 @@ function SearchTimer({ duration, deadline }: { duration: number; deadline: numbe
 }
 
 export function RevealCard({
+  children,
   move,
   mySlot,
   searchEndsAt = null,
@@ -69,7 +70,6 @@ export function RevealCard({
   markedByMe = false,
   markedByOpponent = false,
 }: RevealCardProps) {
-  const reduce = useReducedMotion();
   const item = move ? getItem(move.itemId) : undefined;
   const cardKey = move && item ? `${move.at}-${move.itemId}` : 'idle';
   const mine = move?.hit[mySlot] ?? false;
@@ -91,6 +91,8 @@ export function RevealCard({
       ? `Выпала карточка «${item.name}». ${outcome}`
       : 'Здесь появится карточка, когда кто-нибудь откроет первый предмет.';
 
+  const hasTimer = searching && move !== null && searchEndsAt !== null && searchDeadline !== null;
+
   return (
     <section className="reveal" aria-label="Выпавшая карточка">
       <p className="sr-only" role="status">
@@ -98,54 +100,43 @@ export function RevealCard({
       </p>
 
       <div className="reveal__stage" aria-hidden="true">
-        <AnimatePresence mode="wait" initial={false}>
-          {move && item ? (
-            <motion.div
-              key={cardKey}
-              className={`reveal__card reveal__card--front tone--${item.tint}`}
-              initial={reduce ? { opacity: 0 } : { rotateY: -92, opacity: 0, scale: 0.94 }}
-              animate={reduce ? { opacity: 1 } : { rotateY: 0, opacity: 1, scale: 1 }}
-              exit={reduce ? { opacity: 0 } : { rotateY: 78, opacity: 0, scale: 0.96 }}
-              transition={
-                reduce
-                  ? { duration: 0.15 }
-                  : { duration: 0.44, ease: [0.22, 1, 0.36, 1] }
-              }
-            >
-              <span className="reveal__eyebrow">
-                <Sparkles size={13} />
-                Выпала карточка
-              </span>
-              <span className="reveal__art">
-                <ItemArt id={item.id} />
-              </span>
-              <strong className="reveal__name">{item.name}</strong>
-              <span className="reveal__shine" />
-            </motion.div>
-          ) : (
-            <motion.div
-              key="idle"
-              className="reveal__card reveal__card--back"
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              transition={{ duration: 0.2 }}
-            >
-              <svg className="reveal__back-moon" viewBox="0 0 64 64" focusable="false">
-                <path d="M41 10a23 23 0 1 0 13 37 19 19 0 0 1-13-37Z" fill="#F6D98F" />
-              </svg>
-              <span className="reveal__back-star reveal__back-star--one" />
-              <span className="reveal__back-star reveal__back-star--two" />
-              <span className="reveal__back-star reveal__back-star--three" />
-              <span className="reveal__back-text">Тут появится карточка</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {move && item ? (
+          <div
+            key={cardKey}
+            className={`reveal__card reveal__card--front tone--${item.tint}`}
+          >
+            <span className="reveal__eyebrow">
+              <Sparkles size={13} />
+              Выпала карта
+            </span>
+            <span className="reveal__art">
+              <ItemArt id={item.id} />
+            </span>
+            <strong className="reveal__name">{item.name}</strong>
+            <span className="reveal__shine" />
+          </div>
+        ) : (
+          <div
+            key="idle"
+            className="reveal__card reveal__card--back"
+          >
+            <svg className="reveal__back-moon" viewBox="0 0 64 64" focusable="false">
+              <path d="M41 10a23 23 0 1 0 13 37 19 19 0 0 1-13-37Z" fill="#F6D98F" />
+            </svg>
+            <span className="reveal__back-star reveal__back-star--one" />
+            <span className="reveal__back-star reveal__back-star--two" />
+            <span className="reveal__back-star reveal__back-star--three" />
+            <span className="reveal__back-text">Закрытая колода</span>
+          </div>
+        )}
       </div>
 
-      {searching && move && searchEndsAt !== null && searchDeadline !== null && (
-        <SearchTimer key={move.at} duration={Math.max(1, searchEndsAt - move.at)} deadline={searchDeadline} />
-      )}
+      <div className="reveal__action">
+        {hasTimer && (
+          <SearchTimer key={move.at} duration={Math.max(1, searchEndsAt - move.at)} deadline={searchDeadline} />
+        )}
+        <div hidden={hasTimer}>{children}</div>
+      </div>
 
       <div className="reveal__chips" aria-hidden="true">
         {move && item ? (

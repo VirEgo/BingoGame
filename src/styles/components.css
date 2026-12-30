@@ -9,9 +9,9 @@
 
 .brand__mark {
   flex: none;
-  width: 46px;
-  height: 46px;
-  filter: drop-shadow(0 6px 10px rgba(71, 54, 83, 0.16));
+  width: 41px;
+  height: 41px;
+  filter: none;
 }
 
 .brand__text {
@@ -23,11 +23,11 @@
 
 .brand__name {
   color: var(--ink);
-  font-family: var(--font-display);
-  font-size: 1.04rem;
+  font-family: var(--font-story);
+  font-size: 1.22rem;
   font-weight: 700;
   line-height: 1.2;
-  letter-spacing: -0.02em;
+  letter-spacing: -.035em;
   white-space: nowrap;
 }
 
@@ -42,7 +42,7 @@
 .brand--compact .brand__mark {
   width: 32px;
   height: 32px;
-  filter: drop-shadow(0 4px 7px rgba(71, 54, 83, 0.14));
+  filter: none;
 }
 
 /* Аватары */
@@ -59,12 +59,12 @@
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.7),
     0 3px 0 var(--avatar-edge),
-    0 8px 14px rgba(71, 54, 83, 0.1);
+    0 8px 14px rgba(88, 65, 45, 0.1);
 }
 
 .avatar--lilac {
-  --avatar-edge: #cfbee9;
-  background: linear-gradient(160deg, #efe8fa, #d7c6f0);
+  --avatar-edge: #cbbacd;
+  background: linear-gradient(160deg, #ede7ec, #deceda);
 }
 
 .avatar--peach {
@@ -106,9 +106,9 @@
 /* Базовые поверхности и бейджи */
 
 .clay-card {
-  border: 1px solid rgba(255, 255, 255, 0.86);
+  border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  background: linear-gradient(180deg, rgba(255, 253, 249, 0.96), rgba(255, 250, 244, 0.92));
+  background: var(--surface);
   box-shadow: var(--shadow-card);
 }
 
@@ -118,7 +118,7 @@
   gap: 6px;
   flex: none;
   padding: 6px 12px;
-  border: 1px solid rgba(71, 54, 83, 0.06);
+  border: 1px solid rgba(88, 65, 45, 0.06);
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--ink-soft);
@@ -150,9 +150,9 @@ dialog.modal {
 }
 
 dialog.modal::backdrop {
-  background: rgba(43, 34, 62, 0.46);
-  -webkit-backdrop-filter: blur(7px);
-  backdrop-filter: blur(7px);
+  background: rgb(57 44 31 / 46%);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
 }
 
 dialog.modal[open] {
@@ -178,13 +178,10 @@ dialog.modal[open] {
   padding: clamp(20px, 4.5vw, 30px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 32px;
-  background: linear-gradient(180deg, #fffdf8 0%, #fbf6f0 100%);
-  box-shadow:
-    0 36px 80px rgba(31, 22, 48, 0.34),
-    0 6px 0 rgba(214, 203, 226, 0.9),
-    inset 0 1px 0 #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: 0 18px 70px rgb(53 36 28 / 27%);
   animation: panelIn 0.32s var(--ease-out) both;
 }
 
@@ -225,13 +222,13 @@ dialog.modal[open] {
   border-radius: 17px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    0 4px 0 var(--icon-edge, #d9ccf0);
+    0 4px 0 var(--icon-edge, #d5c7d4);
 }
 
 .modal__icon--lilac {
   background: var(--lilac-soft);
   color: var(--lilac-deep);
-  --icon-edge: #d9ccf0;
+  --icon-edge: #d5c7d4;
 }
 
 .modal__icon--peach {
@@ -277,7 +274,7 @@ dialog.modal[open] {
   font-weight: 700;
   box-shadow:
     inset 0 1px 0 #fff,
-    0 3px 0 #d9ccf0;
+    0 3px 0 #d5c7d4;
 }
 
 .rules__item:nth-child(2) .rules__number {
@@ -442,7 +439,7 @@ dialog.modal[open] {
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.75),
     0 8px 0 var(--medal-edge),
-    0 18px 30px rgba(71, 54, 83, 0.16);
+    0 18px 30px rgba(88, 65, 45, 0.16);
   animation: medalPop 0.55s var(--ease-out) both;
   animation-delay: 0.12s;
 }
@@ -505,7 +502,7 @@ dialog.modal[open] {
 }
 
 .result__line-group--mine {
-  background: rgba(234, 226, 248, 0.55);
+  background: var(--mint-soft);
 }
 
 .result__line-label {
@@ -582,7 +579,7 @@ dialog.modal[open] {
   padding: 12px;
   border-radius: 26px;
   background: var(--surface-soft);
-  box-shadow: inset 0 2px 6px rgba(71, 54, 83, 0.06);
+  box-shadow: inset 0 2px 6px rgba(88, 65, 45, 0.06);
 }
 
 .peek-modal__note {

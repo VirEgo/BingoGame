@@ -49,6 +49,8 @@ export interface PublicRoom {
 export type ErrorCode =
   | 'ROOM_NOT_FOUND'
   | 'ROOM_FULL'
+  | 'RATE_LIMITED'
+  | 'ROOM_CAPACITY'
   | 'ROOM_UNAVAILABLE'
   | 'INVALID_TOKEN'
   | 'NEED_PLAYER'

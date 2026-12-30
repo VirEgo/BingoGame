@@ -20,6 +20,7 @@ import { RulesDialog } from '../components/RulesDialog';
 import { SoundToggle } from '../components/SoundToggle';
 import { StartCurtain } from '../components/StartCurtain';
 import { useRoomSession, type RoomSession } from '../hooks/useRoomSession';
+import { isPagesBuild, useRoomInviteUrl } from '../lib/deployment';
 import { copyText, shareInvite } from '../lib/share';
 import { sounds } from '../lib/sound';
 import { normalizeCode } from '../lib/storage';
@@ -50,7 +51,8 @@ function LoadingScreen({ code }: { code: string }) {
           <p className="eyebrow">{code ? `Комната ${code}` : 'Тихое бинго'}</p>
           <h1>Заглядываем внутрь…</h1>
           <p className="status-card__text">
-            Секунду — проверяем, свободно ли место за столом.
+            {isPagesBuild ? 'Подключаемся к игровому серверу. Первый запуск может занять около минуты.'
+              : 'Секунду — проверяем, свободно ли место за столом.'}
           </p>
         </div>
       </main>
@@ -205,7 +207,7 @@ function JoinedRoom({ session, room, me, opponent }: JoinedRoomProps) {
     setLeaveOpen(false);
   }, [room.phase]);
 
-  const inviteUrl = `${window.location.origin}/room/${room.code}`;
+  const inviteUrl = useRoomInviteUrl(room.code);
 
   const handleCopyInvite = useCallback(async () => {
     const ok = await copyText(inviteUrl);

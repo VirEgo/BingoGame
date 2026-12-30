@@ -15,6 +15,7 @@ import {
 import type { PublicPlayer, PublicRoom } from '@shared/types';
 import { Board } from '../../components/Board';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
+import { useRoomInviteUrl } from '../../lib/deployment';
 import { canNativeShare } from '../../lib/share';
 
 export interface LobbyProps {
@@ -101,7 +102,7 @@ export function Lobby({
   const twoAtTable = Boolean(opponent);
   const myReady = me.ready;
   const theirReady = opponent?.ready ?? false;
-  const inviteUrl = `${window.location.origin}/room/${room.code}`;
+  const inviteUrl = useRoomInviteUrl(room.code);
   const shareAvailable = canNativeShare();
 
   let heading = 'Позовите второго игрока';

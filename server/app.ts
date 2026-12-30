@@ -1,3 +1,5 @@
+import { createRoomAdmission, type AdmissionLimits } from './admission';
+import { acceptsOrigin, allowedOrigins } from './origins';
 import { randomInt, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer, type Server as HttpServer } from 'node:http';
@@ -83,6 +85,8 @@ const DISCONNECTED_ROOM_TTL_MS = 30 * 60 * 1000;
 const MAX_ROOM_AGE_MS = 6 * 60 * 60 * 1000;
 
 const ERRORS: Record<ErrorCode, string> = {
+  RATE_LIMITED: 'Слишком много запросов. Подождите немного и попробуйте снова.',
+  ROOM_CAPACITY: 'Все игровые комнаты сейчас заняты. Попробуйте создать комнату позже.',
   ROOM_NOT_FOUND: 'Комната не найдена. Проверьте код или попросите новую ссылку.',
   ROOM_FULL: 'В комнате уже играют двое.',
   ROOM_UNAVAILABLE: 'Эта игра уже началась или завершилась. Создайте новую комнату.',
@@ -282,6 +286,8 @@ export interface GameServerOptions {
   disconnectedRoomTtlMs?: number;
   clientDir?: string;
   requireClient?: boolean;
+  allowedOrigins?: string;
+  admissionLimits?: Partial<AdmissionLimits>;
 }
 
 export function createGameServer(options: GameServerOptions = {}): GameServer {
@@ -298,7 +304,9 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
   if (options.requireClient && !existsSync(indexHtml)) {
     throw new Error('Не найдена сборка клиента dist/index.html. Сначала выполните npm run build.');
   }
+  const origins = allowedOrigins(options.allowedOrigins);
   const rooms = new Map<string, InternalRoom>();
+  const admissions = createRoomAdmission(options.admissionLimits);
   const app = express();
   app.disable('x-powered-by');
   const httpServer = createServer(app);
@@ -309,6 +317,9 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     SocketData
   >(httpServer, {
     serveClient: false,
+    cors: { origin: [...origins] },
+    // CORS only applies to polling; check the initial WebSocket handshake as well.
+    allowRequest: (request, next) => next(null, acceptsOrigin(request, origins)),
   });
 
   function broadcast(room: InternalRoom): void {
@@ -477,8 +488,11 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
   }
 
   io.on('connection', (socket) => {
+    const admission = admissions.forSocket();
     socket.on('room:create', (payload, callback) => {
       const reply = responder<CreateRoomResponse>(callback);
+      const denied = admission.create(rooms.size);
+      if (denied) return reply(fail(denied));
       const name = sanitizeName(payload?.name);
       const code = generateCode();
       const starter = randomSlot();
@@ -511,6 +525,8 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
 
     socket.on('room:peek', (payload, callback) => {
       const reply = responder<PeekResponse>(callback);
+      const denied = admission.peek();
+      if (denied) return reply(fail(denied));
       const code = normalizeCode(payload?.code);
       const room = code ? rooms.get(code) : undefined;
       if (!room) {

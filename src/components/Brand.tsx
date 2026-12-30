@@ -13,9 +13,9 @@ export function Brand({ compact = false, className }: BrandProps) {
       <svg className="brand__mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
         <defs>
           <linearGradient id={gradientId} x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stopColor="#C9B7EC" />
-            <stop offset="0.55" stopColor="#EFAFC6" />
-            <stop offset="1" stopColor="#F5BE9F" />
+            <stop offset="0" stopColor="#85967c" />
+            <stop offset="0.55" stopColor="#9ca88a" />
+            <stop offset="1" stopColor="#bec09a" />
           </linearGradient>
         </defs>
         <rect x="2" y="2" width="44" height="44" rx="15" fill={`url(#${gradientId})`} />
@@ -33,7 +33,7 @@ export function Brand({ compact = false, className }: BrandProps) {
           <path
             d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"
             fill="#FFF9EF"
-            stroke="#473653"
+            stroke="#675849"
             strokeWidth="1.7"
             strokeLinejoin="round"
           />

@@ -1,3 +1,4 @@
+import { initialConnectionMs } from './deployment';
 import type { PublicRoom, RoomPhase, SimpleResponse } from '@shared/types';
 import type { ServerToClientEvents } from '@shared/protocol';
 import { clearRoomSession, loadRoomSession, ROOM_CODE_LENGTH, saveName, saveRoomSession } from './storage';
@@ -129,7 +130,7 @@ export class RoomConnection {
       if (this.running && !this.terminal && !this.socket.connected && this.state.status !== 'joined') {
         this.set({ status: 'error' });
       }
-    }, ACK_MS);
+    }, initialConnectionMs);
   }
 
   private onConnect = () => {

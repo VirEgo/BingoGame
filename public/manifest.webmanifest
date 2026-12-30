@@ -4,20 +4,20 @@
   "description": "Уютная онлайн-игра на двоих по приватной ссылке: собирайте пять картинок в ряд.",
   "lang": "ru",
   "dir": "ltr",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#F4F0F8",
-  "theme_color": "#F4F0F8",
+  "background_color": "#F7EFE3",
+  "theme_color": "#F7EFE3",
   "icons": [
     {
-      "src": "/favicon.svg",
+      "src": "./favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "/favicon.svg",
+      "src": "./favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "maskable"
